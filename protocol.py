@@ -1,14 +1,20 @@
 import serial
 import threading
 import time
+from serial.tools import list_ports
 
 HDR = bytes([0xAA, 0x55])
 
 CMD_FAN   = 0x01   # set fan speed (manual mode)
-CMD_RESET = 0x02   # clear alarm
+CMD_RESET = 0x02   # clear alarm and button latch
 CMD_AUTO  = 0x03   # back to automatic fan mode
 
 STATE_NAMES = {0: "Normal", 1: "Warning", 2: "Emergency"}
+
+
+def available_ports():
+    # list of COM port names found on this computer (for the GUI port selector)
+    return [p.device for p in list_ports.comports()]
 
 
 def chk(data):
@@ -32,15 +38,16 @@ def build_telemetry(seq, o2, co2, fan, flags):
 
 def parse_telemetry(buf):
     # buf is a bytearray filled by the serial reader
+    # FLAGS: bit0 button, bit1 alarm, bit2 manual, bit3-4 state
     while len(buf) >= 8:
         if buf[0] == 0xAA and buf[1] == 0x55 and chk(buf[2:7]) == buf[7]:
             seq, o2, co2, fan, flags = buf[2:7]
             del buf[:8]                              # remove the valid packet
-            state = (flags >> 3) & 0x03              # bits 3-4: state
+            state = (flags >> 3) & 0x03
             return {"seq": seq, "o2": o2, "co2": co2, "fan": fan,
-                    "button": flags & 1,             # bit0: emergency button
-                    "alarm": (flags >> 1) & 1,       # bit1: alarm on
-                    "manual": (flags >> 2) & 1,      # bit2: manual mode
+                    "button": flags & 1,
+                    "alarm": (flags >> 1) & 1,
+                    "manual": (flags >> 2) & 1,
                     "state": state,                  # 0 Normal, 1 Warning, 2 Emergency
                     "state_name": STATE_NAMES.get(state, "?")}
         del buf[0]                                   # bad frame: resync by 1 byte
@@ -51,20 +58,29 @@ class Link:
     TIMEOUT = 1.0   # seconds without a packet = connection lost
 
     def __init__(self, port, baud=9600):
-        self.ser = serial.Serial(port, baud, timeout=0.1)
+        try:
+            self.ser = serial.Serial(port, baud, timeout=0.1)
+        except (serial.SerialException, OSError) as e:
+            raise ConnectionError("Cannot open " + str(port) + ": " + str(e))
         self.buf = bytearray()
         self.last = None            # last valid packet
         self.last_time = 0.0        # time of last valid packet
         self.last_seq = None
         self.received = 0           # valid packets
         self.lost = 0               # missing packets (from seq gaps)
+        self.error = None           # text of the last serial error
         self.running = True
         self.lock = threading.Lock()
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
         while self.running:
-            data = self.ser.read(64)
+            try:
+                data = self.ser.read(64)
+            except (serial.SerialException, OSError) as e:
+                self.error = "Serial error: " + str(e)   # cable removed or port closed
+                self.running = False
+                break
             if not data:
                 continue
             self.buf.extend(data)
@@ -88,37 +104,53 @@ class Link:
 
     def connected(self):
         with self.lock:
-            return (time.time() - self.last_time) < self.TIMEOUT
+            return self.running and (time.time() - self.last_time) < self.TIMEOUT
 
     def send(self, cmd, val=0):
-        self.ser.write(build_cmd(cmd, val))
+        # returns True if the command was written
+        try:
+            self.ser.write(build_cmd(cmd, val))
+            return True
+        except (serial.SerialException, OSError) as e:
+            self.error = "Send error: " + str(e)
+            return False
 
     def set_fan(self, value):
-        self.send(CMD_FAN, max(0, min(255, int(value))))
+        return self.send(CMD_FAN, max(0, min(255, int(value))))
 
     def reset_alarm(self):
-        self.send(CMD_RESET, 0)
+        return self.send(CMD_RESET, 0)
 
     def auto_mode(self):
-        self.send(CMD_AUTO, 0)
+        return self.send(CMD_AUTO, 0)
 
     def close(self):
         self.running = False
-        self.ser.close()
+        try:
+            self.ser.close()
+        except (serial.SerialException, OSError):
+            pass
 
 
 if __name__ == "__main__":
     # quick test: python protocol.py COM6
     import sys
-    port = sys.argv[1] if len(sys.argv) > 1 else "COM6"
-    link = Link(port)
+    if len(sys.argv) < 2:
+        print("Ports found:", available_ports())
+        print("Usage: python protocol.py COM6")
+        sys.exit(0)
+    try:
+        link = Link(sys.argv[1])
+    except ConnectionError as e:
+        print(e)
+        sys.exit(1)
     try:
         while True:
             p = link.get()
             if p and link.connected():
                 print(p, "lost:", link.lost)
             else:
-                print("Connection lost / waiting...")
+                print(link.error or "Connection lost / waiting...")
             time.sleep(0.5)
     except KeyboardInterrupt:
         link.close()
