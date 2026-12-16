@@ -11,64 +11,67 @@ CONFIG WRT = OFF
 CONFIG CP = OFF
 
 ; ---------- bit numbers ----------
-C_B      EQU 0        ; STATUS.C
-Z_B      EQU 2        ; STATUS.Z
-GO_B     EQU 2        ; ADCON0.GO
-T0IF_B   EQU 2        ; INTCON.T0IF
-INTF_B   EQU 1        ; INTCON.INTF
-INTE_B   EQU 4        ; INTCON.INTE
-GIE_B    EQU 7        ; INTCON.GIE
-OERR_B   EQU 1        ; RCSTA.OERR
-CREN_B   EQU 4        ; RCSTA.CREN
-TXIF_B   EQU 4        ; PIR1.TXIF
-RCIF_B   EQU 5        ; PIR1.RCIF
+C_B      EQU 0
+Z_B      EQU 2
+GO_B     EQU 2
+T0IF_B   EQU 2
+INTF_B   EQU 1
+INTE_B   EQU 4
+GIE_B    EQU 7
+OERR_B   EQU 1
+CREN_B   EQU 4
+TXIF_B   EQU 4
+RCIF_B   EQU 5
 
 ; ---------- FLAGS bits ----------
 ; bit0 = button, bit1 = alarm, bit2 = manual fan
 ; bit3-4 = state (00 Normal, 01 Warning, 10 Emergency)
 
 ; ---------- thresholds (temporary, ADC 0..255) ----------
-O2_WARN   EQU 180     ; O2 below this -> Warning
-O2_EMG    EQU 100     ; O2 below this -> Emergency
-CO2_WARN  EQU 80      ; CO2 at/above this -> Warning
-CO2_EMG   EQU 160     ; CO2 at/above this -> Emergency
-HYS       EQU 10      ; hysteresis margin
-FAN_NORM  EQU 60      ; fan in Normal
-FAN_WARN  EQU 160     ; fan in Warning
+O2_WARN   EQU 180
+O2_EMG    EQU 100
+CO2_WARN  EQU 80
+CO2_EMG   EQU 160
+HYS       EQU 10
+FAN_NORM  EQU 60
+FAN_WARN  EQU 160
 
 ; ---------- variables ----------
 PSECT udata_shr
-W_TEMP:       DS 1    ; ISR: saved W
-STATUS_TEMP:  DS 1    ; ISR: saved STATUS
-FSR_TEMP:     DS 1    ; NEW: ISR: saved FSR
+W_TEMP:       DS 1
+STATUS_TEMP:  DS 1
+FSR_TEMP:     DS 1
 
 PSECT udata_bank0
-SEQ:          DS 1    ; packet counter
-O2:           DS 1    ; oxygen level (AN0)
-CO2:          DS 1    ; carbon dioxide level (AN1)
-FAN:          DS 1    ; fan speed (PWM)
-FLAGS:        DS 1    ; see FLAGS bits above
-RX_BYTE:      DS 1    ; byte taken from the ring buffer
+SEQ:          DS 1
+O2:           DS 1
+CO2:          DS 1
+FAN:          DS 1
+FLAGS:        DS 1
+RX_BYTE:      DS 1
 RX_STATE:     DS 1
 RX_CMD:       DS 1
 RX_VAL:       DS 1
 CMD_READY:    DS 1
 SEND_FLAG:    DS 1
 ADC_DLY:      DS 1
-BTN_EVENT:    DS 1    ; 1 = button pressed (set by ISR)
-LOCK:         DS 1    ; debounce lockout counter (ticks)
-STATE:        DS 1    ; 0 Normal, 1 Warning, 2 Emergency
-TH:           DS 1    ; temporary threshold
-FAN_AUTO:     DS 1    ; fan value chosen by the state
-FAN_MAN:      DS 1    ; fan value from the PC (manual)
-TX_BYTE:      DS 1    ; soft UART: byte being sent
-TX_CNT:       DS 1    ; soft UART: bits left
-TX_DLY:       DS 1    ; soft UART: bit delay counter
-RX_HEAD:      DS 1    ; NEW: ring buffer write index (ISR writes)
-RX_TAIL:      DS 1    ; NEW: ring buffer read index (main writes)
-RXI_TMP:      DS 1    ; NEW: ISR temp: received byte
-RXI_NEXT:     DS 1    ; NEW: ISR temp: next head index
-RXBUF:        DS 16   ; NEW: ring buffer (16 bytes)
+BTN_EVENT:    DS 1
+LOCK:         DS 1
+STATE:        DS 1
+TH:           DS 1
+FAN_AUTO:     DS 1
+FAN_MAN:      DS 1
+TX_BYTE:      DS 1
+TX_CNT:       DS 1
+TX_DLY:       DS 1
+RX_HEAD:      DS 1
+RX_TAIL:      DS 1
+RXI_TMP:      DS 1
+RXI_NEXT:     DS 1
+RXBUF:        DS 16
+NUM:          DS 1
+DIGIT:        DS 1
+DISP_CNT:     DS 1
 
 ; ---------- vectors ----------
 PSECT resetVec,class=CODE,delta=2
@@ -92,9 +95,9 @@ Loop:
     BTFSS BTN_EVENT,0
     GOTO  CheckCmd
     CLRF  BTN_EVENT
-    MOVLW 00000011B        ; FLAGS bit0 = button, bit1 = alarm
+    MOVLW 00000011B
     IORWF FLAGS,F
-    BSF   PORTD,0          ; red LED on (latched)
+    BSF   PORTD,0
 
 CheckCmd:
     ; execute command from PC
@@ -102,42 +105,49 @@ CheckCmd:
     GOTO  CheckSend
     CLRF  CMD_READY
     MOVF  RX_CMD,W
-    XORLW 0x02             ; 0x02 = reset alarm
+    XORLW 0x02
     BTFSC STATUS,Z_B
     GOTO  DoReset
     MOVF  RX_CMD,W
-    XORLW 0x03             ; NEW: 0x03 = back to automatic fan
+    XORLW 0x03
     BTFSC STATUS,Z_B
     GOTO  DoAuto
     MOVF  RX_CMD,W
-    XORLW 0x01             ; 0x01 = manual fan
+    XORLW 0x01
     BTFSS STATUS,Z_B
     GOTO  CheckSend
     MOVF  RX_VAL,W
     MOVWF FAN_MAN
-    BSF   FLAGS,2          ; manual mode on
+    BSF   FLAGS,2
     GOTO  CheckSend
-DoAuto:                    ; NEW
-    BCF   FLAGS,2          ; manual mode off
+
+DoAuto:
+    BCF   FLAGS,2
     GOTO  CheckSend
-DoReset:                   ; CHANGED: clear only button + alarm
-    BCF   FLAGS,0          ; button latch off
-    BCF   FLAGS,1          ; alarm off (Control sets the LED on the next tick)
+
+DoReset:
+    BCF   FLAGS,0
+    BCF   FLAGS,1
 
 CheckSend:
     BTFSS SEND_FLAG,0
     GOTO  Loop
     CLRF  SEND_FLAG
     CALL  ReadADC
-    CALL  Control          ; decide state, LEDs and fan
+    CALL  Control
     CALL  SendPacket
-    MOVLW 0x41             ; TEMP TEST: send 'A' on RD7
-    CALL  SoftTX           ; (will be replaced by the LCD screen later)
+    INCF  DISP_CNT,F
+    MOVLW 15
+    SUBWF DISP_CNT,W
+    BTFSS STATUS,C_B
+    GOTO  Loop
+    CLRF  DISP_CNT
+    CALL  ShowStatus
     GOTO  Loop
 
 ; ---------- Control logic ----------
 Control:
-    BTFSC FLAGS,0          ; button latch -> Emergency
+    BTFSC FLAGS,0
     GOTO  SetEmg
 
     ; --- O2 emergency: O2 < O2_EMG (+HYS if already in Emergency)
@@ -149,9 +159,10 @@ Control:
     GOTO  EmgO2
     MOVLW HYS
     ADDWF TH,F
+
 EmgO2:
     MOVF  TH,W
-    SUBWF O2,W             ; W = O2 - TH, C=0 means O2 < TH
+    SUBWF O2,W
     BTFSS STATUS,C_B
     GOTO  SetEmg
 
@@ -164,9 +175,10 @@ EmgO2:
     GOTO  EmgCO2
     MOVLW HYS
     SUBWF TH,F
+
 EmgCO2:
     MOVF  TH,W
-    SUBWF CO2,W            ; C=1 means CO2 >= TH
+    SUBWF CO2,W
     BTFSC STATUS,C_B
     GOTO  SetEmg
 
@@ -178,6 +190,7 @@ EmgCO2:
     GOTO  WarnO2
     MOVLW HYS
     ADDWF TH,F
+
 WarnO2:
     MOVF  TH,W
     SUBWF O2,W
@@ -192,6 +205,7 @@ WarnO2:
     GOTO  WarnCO2
     MOVLW HYS
     SUBWF TH,F
+
 WarnCO2:
     MOVF  TH,W
     SUBWF CO2,W
@@ -202,10 +216,10 @@ WarnCO2:
     CLRF  STATE
     MOVLW FAN_NORM
     MOVWF FAN_AUTO
-    MOVLW 10000100B        ; green LED (RD2), RD7 stays 1 (soft UART idle)
+    MOVLW 10000100B
     MOVWF PORTD
-    BCF   FLAGS,1          ; alarm off
-    BCF   FLAGS,3          ; NEW: state bits = 00
+    BCF   FLAGS,1
+    BCF   FLAGS,3
     BCF   FLAGS,4
     GOTO  Apply
 
@@ -214,35 +228,36 @@ SetWarn:
     MOVWF STATE
     MOVLW FAN_WARN
     MOVWF FAN_AUTO
-    MOVLW 10000010B        ; yellow LED (RD1), RD7 stays 1
+    MOVLW 10000010B
     MOVWF PORTD
-    BCF   FLAGS,1          ; alarm off
-    BSF   FLAGS,3          ; NEW: state bits = 01
+    BCF   FLAGS,1
+    BSF   FLAGS,3
     BCF   FLAGS,4
     GOTO  Apply
 
 SetEmg:
     MOVLW 2
     MOVWF STATE
-    MOVLW 255              ; fan 100%
+    MOVLW 255
     MOVWF FAN_AUTO
-    MOVLW 10000001B        ; red LED (RD0), RD7 stays 1
+    MOVLW 10000001B
     MOVWF PORTD
-    BSF   FLAGS,1          ; alarm on
-    BCF   FLAGS,3          ; NEW: state bits = 10
+    BSF   FLAGS,1
+    BCF   FLAGS,3
     BSF   FLAGS,4
 
-Apply:                     ; choose auto or manual fan, write PWM
+Apply:
     MOVF  FAN_AUTO,W
     MOVWF FAN
-    BTFSS FLAGS,2          ; manual mode?
+    BTFSS FLAGS,2
     GOTO  WriteFan
     MOVF  STATE,W
     XORLW 2
-    BTFSC STATUS,Z_B       ; Emergency overrides manual
+    BTFSC STATUS,Z_B
     GOTO  WriteFan
     MOVF  FAN_MAN,W
     MOVWF FAN
+
 WriteFan:
     MOVF  FAN,W
     MOVWF CCPR1L
@@ -250,36 +265,37 @@ WriteFan:
 
 ; ---------- ISR (UART receive + button + Timer0) ----------
 ISR:
-    MOVWF W_TEMP           ; save W
+    MOVWF W_TEMP
     SWAPF STATUS,W
-    MOVWF STATUS_TEMP      ; save STATUS
+    MOVWF STATUS_TEMP
     MOVF  FSR,W
-    MOVWF FSR_TEMP         ; NEW: save FSR (the ring buffer uses it)
+    MOVWF FSR_TEMP
     BANKSEL BTN_EVENT
 
-    ; --- NEW: byte received from the PC -> ring buffer
+    ; --- byte received from the PC -> ring buffer
     BTFSS PIR1,RCIF_B
     GOTO  ISR_Btn
-    MOVF  RCREG,W          ; reading RCREG clears RCIF
+    MOVF  RCREG,W
     MOVWF RXI_TMP
-    BTFSS RCSTA,OERR_B     ; overrun error?
+    BTFSS RCSTA,OERR_B
     GOTO  RxPut
-    BCF   RCSTA,CREN_B     ; clear OERR by toggling CREN
+    BCF   RCSTA,CREN_B
     BSF   RCSTA,CREN_B
+
 RxPut:
-    INCF  RX_HEAD,W        ; W = head + 1
-    ANDLW 00001111B        ; wrap at 16
+    INCF  RX_HEAD,W
+    ANDLW 00001111B
     MOVWF RXI_NEXT
-    XORWF RX_TAIL,W        ; next == tail means buffer full
+    XORWF RX_TAIL,W
     BTFSC STATUS,Z_B
-    GOTO  ISR_Btn          ; full: drop this byte
+    GOTO  ISR_Btn
     MOVLW RXBUF
     ADDWF RX_HEAD,W
-    MOVWF FSR              ; FSR = &RXBUF[head]
+    MOVWF FSR
     MOVF  RXI_TMP,W
-    MOVWF INDF             ; store the byte
+    MOVWF INDF
     MOVF  RXI_NEXT,W
-    MOVWF RX_HEAD          ; move head forward
+    MOVWF RX_HEAD
 
 ISR_Btn:
     BTFSS INTCON,INTE_B
@@ -307,7 +323,7 @@ ISR_T0:
     BSF   INTCON,INTE_B
 
 ISR_End:
-    MOVF  FSR_TEMP,W       ; NEW: restore FSR
+    MOVF  FSR_TEMP,W
     MOVWF FSR
     SWAPF STATUS_TEMP,W
     MOVWF STATUS
@@ -317,11 +333,11 @@ ISR_End:
 
 ; ---------- ADC ----------
 ReadADC:
-    MOVLW 01000001B        ; Fosc/8, AN0
+    MOVLW 01000001B
     MOVWF ADCON0
     CALL  AcqConv
     MOVWF O2
-    MOVLW 01001001B        ; Fosc/8, AN1
+    MOVLW 01001001B
     MOVWF ADCON0
     CALL  AcqConv
     MOVWF CO2
@@ -330,10 +346,12 @@ ReadADC:
 AcqConv:
     MOVLW 7
     MOVWF ADC_DLY
+
 AcqWait:
     DECFSZ ADC_DLY,F
     GOTO  AcqWait
     BSF   ADCON0,GO_B
+
 WaitADC:
     BTFSC ADCON0,GO_B
     GOTO  WaitADC
@@ -362,7 +380,7 @@ SendPacket:
     CALL  SendByte
     MOVF  FLAGS,W
     CALL  SendByte
-    MOVF  SEQ,W            ; CHK = SEQ ^ O2 ^ CO2 ^ FAN ^ FLAGS
+    MOVF  SEQ,W
     XORWF O2,W
     XORWF CO2,W
     XORWF FAN,W
@@ -372,52 +390,196 @@ SendPacket:
     RETURN
 
 ; ---------- Software UART (RD7, 9600 baud, 8N1) ----------
-BitDelay:                  ; one bit = 104 cycles at 4 MHz
-    MOVLW 30               ; CALL(2)+MOVLW(1)+MOVWF(1)+loop(89)+RETURN(2) = 95
+BitDelay:
+    MOVLW 30
     MOVWF TX_DLY
+
 BitWait:
     DECFSZ TX_DLY,F
     GOTO  BitWait
     RETURN
 
-SoftTX:                    ; byte in W
+SoftTX:
     MOVWF TX_BYTE
-    MOVLW 9                ; start bit + 8 data bits
+    MOVLW 9
     MOVWF TX_CNT
-    BCF   STATUS,C_B       ; first bit to send = start bit (0)
+    BCF   STATUS,C_B
+
 DisInt:
-    BCF   INTCON,GIE_B     ; no interrupts while sending (timing)
-    BTFSC INTCON,GIE_B     ; make sure GIE is really cleared
+    BCF   INTCON,GIE_B
+    BTFSC INTCON,GIE_B
     GOTO  DisInt
+
 TxLoop:
-    BTFSS STATUS,C_B       ; send the bit held in carry
+    BTFSS STATUS,C_B
     BCF   PORTD,7
     BTFSC STATUS,C_B
     BSF   PORTD,7
-    CALL  BitDelay         ; 95 cycles
-    NOP                    ; with the other instructions = 104 cycles per bit
-    RRF   TX_BYTE,F        ; next bit goes into carry
+    CALL  BitDelay
+    NOP
+    RRF   TX_BYTE,F
     DECFSZ TX_CNT,F
     GOTO  TxLoop
-    BSF   PORTD,7          ; stop bit = 1
+    BSF   PORTD,7
     CALL  BitDelay
-    BSF   INTCON,GIE_B     ; interrupts back on
+    BSF   INTCON,GIE_B
+    RETURN
+
+; ---------- Display, one text line every second ----------
+; Format:  O2:120 CO2:045 FAN:160 Normal<CR><LF>
+ShowStatus:
+    MOVLW 0x4F
+    CALL  SoftTX
+    MOVLW 0x32
+    CALL  SoftTX
+    MOVLW 0x3A
+    CALL  SoftTX
+    MOVF  O2,W
+    CALL  PrintNum
+    MOVLW 0x20
+    CALL  SoftTX
+    MOVLW 0x43
+    CALL  SoftTX
+    MOVLW 0x4F
+    CALL  SoftTX
+    MOVLW 0x32
+    CALL  SoftTX
+    MOVLW 0x3A
+    CALL  SoftTX
+    MOVF  CO2,W
+    CALL  PrintNum
+    MOVLW 0x20
+    CALL  SoftTX
+    MOVLW 0x46
+    CALL  SoftTX
+    MOVLW 0x41
+    CALL  SoftTX
+    MOVLW 0x4E
+    CALL  SoftTX
+    MOVLW 0x3A
+    CALL  SoftTX
+    MOVF  FAN,W
+    CALL  PrintNum
+    MOVLW 0x20
+    CALL  SoftTX
+    MOVF  STATE,F
+    BTFSC STATUS,Z_B
+    GOTO  ShowNormal
+    DECF  STATE,W
+    BTFSC STATUS,Z_B
+    GOTO  ShowWarn
+
+ShowEmg:
+    MOVLW 0x45
+    CALL  SoftTX
+    MOVLW 0x4D
+    CALL  SoftTX
+    MOVLW 0x45
+    CALL  SoftTX
+    MOVLW 0x52
+    CALL  SoftTX
+    MOVLW 0x47
+    CALL  SoftTX
+    MOVLW 0x45
+    CALL  SoftTX
+    MOVLW 0x4E
+    CALL  SoftTX
+    MOVLW 0x43
+    CALL  SoftTX
+    MOVLW 0x59
+    CALL  SoftTX
+    GOTO  ShowEnd
+
+ShowWarn:
+    MOVLW 0x57
+    CALL  SoftTX
+    MOVLW 0x61
+    CALL  SoftTX
+    MOVLW 0x72
+    CALL  SoftTX
+    MOVLW 0x6E
+    CALL  SoftTX
+    MOVLW 0x69
+    CALL  SoftTX
+    MOVLW 0x6E
+    CALL  SoftTX
+    MOVLW 0x67
+    CALL  SoftTX
+    GOTO  ShowEnd
+
+ShowNormal:
+    MOVLW 0x4E
+    CALL  SoftTX
+    MOVLW 0x6F
+    CALL  SoftTX
+    MOVLW 0x72
+    CALL  SoftTX
+    MOVLW 0x6D
+    CALL  SoftTX
+    MOVLW 0x61
+    CALL  SoftTX
+    MOVLW 0x6C
+    CALL  SoftTX
+
+ShowEnd:
+    MOVLW 0x0D
+    CALL  SoftTX
+    MOVLW 0x0A
+    CALL  SoftTX
+    RETURN
+
+; ---------- PrintNum, W = 0..255, sends 3 ASCII digits ----------
+PrintNum:
+    MOVWF NUM
+    CLRF  DIGIT
+
+Hund:
+    MOVLW 100
+    SUBWF NUM,W
+    BTFSS STATUS,C_B
+    GOTO  HundDone
+    MOVWF NUM
+    INCF  DIGIT,F
+    GOTO  Hund
+
+HundDone:
+    MOVF  DIGIT,W
+    ADDLW 0x30
+    CALL  SoftTX
+    CLRF  DIGIT
+
+Tens:
+    MOVLW 10
+    SUBWF NUM,W
+    BTFSS STATUS,C_B
+    GOTO  TensDone
+    MOVWF NUM
+    INCF  DIGIT,F
+    GOTO  Tens
+
+TensDone:
+    MOVF  DIGIT,W
+    ADDLW 0x30
+    CALL  SoftTX
+    MOVF  NUM,W
+    ADDLW 0x30
+    CALL  SoftTX
     RETURN
 
 ; ---------- Receive: 5 bytes, taken from the ring buffer ----------
-ParseRX:                   ; CHANGED: reads the ring buffer, not RCREG
+ParseRX:
     MOVF  RX_HEAD,W
     XORWF RX_TAIL,W
-    BTFSC STATUS,Z_B       ; head == tail means empty
+    BTFSC STATUS,Z_B
     RETURN
     MOVLW RXBUF
     ADDWF RX_TAIL,W
-    MOVWF FSR              ; FSR = &RXBUF[tail]
+    MOVWF FSR
     MOVF  INDF,W
     MOVWF RX_BYTE
     INCF  RX_TAIL,W
-    ANDLW 00001111B        ; wrap at 16
-    MOVWF RX_TAIL          ; move tail forward
+    ANDLW 00001111B
+    MOVWF RX_TAIL
     MOVF  RX_STATE,W
     XORLW 0
     BTFSC STATUS,Z_B
@@ -444,6 +606,7 @@ St0:
     MOVLW 1
     MOVWF RX_STATE
     RETURN
+
 St1:
     MOVF  RX_BYTE,W
     XORLW 0x55
@@ -452,18 +615,21 @@ St1:
     MOVLW 2
     MOVWF RX_STATE
     RETURN
+
 St2:
     MOVF  RX_BYTE,W
     MOVWF RX_CMD
     MOVLW 3
     MOVWF RX_STATE
     RETURN
+
 St3:
     MOVF  RX_BYTE,W
     MOVWF RX_VAL
     MOVLW 4
     MOVWF RX_STATE
     RETURN
+
 St4:
     MOVF  RX_CMD,W
     XORWF RX_VAL,W
@@ -472,6 +638,7 @@ St4:
     GOTO  RxReset
     MOVLW 1
     MOVWF CMD_READY
+
 RxReset:
     CLRF  RX_STATE
     RETURN
@@ -483,7 +650,7 @@ Init:
     CLRF  PORTB
     CLRF  PORTC
     CLRF  PORTD
-    BSF   PORTD,7          ; soft UART TX idle level = 1
+    BSF   PORTD,7
     CLRF  SEQ
     CLRF  O2
     CLRF  CO2
@@ -498,37 +665,38 @@ Init:
     CLRF  TH
     CLRF  FAN_AUTO
     CLRF  FAN_MAN
-    CLRF  RX_HEAD          ; NEW
-    CLRF  RX_TAIL          ; NEW
+    CLRF  RX_HEAD
+    CLRF  RX_TAIL
+    CLRF  DISP_CNT
 
     BANKSEL TRISA
-    MOVLW 00000011B        ; RA0, RA1 = inputs
+    MOVLW 00000011B
     MOVWF TRISA
-    MOVLW 00000001B        ; RB0 = input (button)
+    MOVLW 00000001B
     MOVWF TRISB
-    MOVLW 11111011B        ; RC2 = output (PWM), RC6/RC7 = UART
+    MOVLW 11111011B
     MOVWF TRISC
-    CLRF  TRISD            ; PORTD = outputs (RD7 = soft UART TX)
+    CLRF  TRISD
 
-    MOVLW 00001101B        ; left justified, AN0 + AN1 analog
+    MOVLW 00001101B
     MOVWF ADCON1
 
-    MOVLW 25               ; 9600 baud
+    MOVLW 25
     MOVWF SPBRG
-    MOVLW 00100100B        ; TXEN=1, BRGH=1
+    MOVLW 00100100B
     MOVWF TXSTA
 
-    MOVLW 00100000B        ; NEW: PIE1.RCIE = 1 (UART receive interrupt)
+    MOVLW 00100000B
     MOVWF PIE1
 
     MOVLW 255
     MOVWF PR2
 
-    MOVLW 00000111B        ; RBPU=0 (pull-up), INTEDG=0 (falling), Timer0 1:256
+    MOVLW 00000111B
     MOVWF OPTION_REG
 
     BANKSEL RCSTA
-    MOVLW 10010000B        ; SPEN=1, CREN=1
+    MOVLW 10010000B
     MOVWF RCSTA
 
     MOVLW 01000001B
@@ -543,7 +711,7 @@ Init:
     CLRF  TMR0
     BCF   INTCON,T0IF_B
     BCF   INTCON,INTF_B
-    MOVLW 11110000B        ; CHANGED: GIE=1, PEIE=1, T0IE=1, INTE=1
+    MOVLW 11110000B
     MOVWF INTCON
     RETURN
 

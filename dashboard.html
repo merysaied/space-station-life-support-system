@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AEGIS // ECLSS Life Support Dashboard</title>
+<style>
+  :root{
+    --bg:#070b14; --panel:rgba(11,17,32,.82); --line:rgba(56,189,248,.18);
+    --cyan:#00f0ff; --green:#10b981; --amber:#f59e0b; --red:#ef4444;
+    --text:#e2e8f0; --mute:#94a3b8; --dim:#475569;
+    --mono:"JetBrains Mono","Consolas","Courier New",monospace;
+    --sans:"Inter","Segoe UI",Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg);color:var(--text);font-family:var(--sans);min-height:100vh;
+    background-image:
+      radial-gradient(circle at 15% 15%,rgba(0,240,255,.05),transparent 45%),
+      radial-gradient(circle at 85% 85%,rgba(16,185,129,.04),transparent 45%),
+      linear-gradient(to right,rgba(30,41,59,.18) 1px,transparent 1px),
+      linear-gradient(to bottom,rgba(30,41,59,.18) 1px,transparent 1px);
+    background-size:100% 100%,100% 100%,32px 32px,32px 32px;
+  }
+  .wrap{max-width:1500px;margin:0 auto;padding:16px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;
+    box-shadow:0 8px 32px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.04)}
+  .title{font-size:11px;letter-spacing:.12em;color:var(--mute);font-family:var(--mono);text-transform:uppercase}
+  .badge{font-family:var(--mono);font-size:10px;font-weight:600;padding:2px 7px;border-radius:5px;border:1px solid}
+  .b-green{color:var(--green);background:rgba(16,185,129,.13);border-color:rgba(16,185,129,.35)}
+  .b-amber{color:var(--amber);background:rgba(245,158,11,.13);border-color:rgba(245,158,11,.35)}
+  .b-red{color:var(--red);background:rgba(239,68,68,.15);border-color:rgba(239,68,68,.45)}
+  .b-cyan{color:var(--cyan);background:rgba(0,240,255,.1);border-color:rgba(0,240,255,.35)}
+
+  header{position:sticky;top:0;z-index:20;background:var(--panel);backdrop-filter:blur(12px);
+    border-bottom:1px solid rgba(0,240,255,.25);padding:10px 16px}
+  .hdr{max-width:1500px;margin:0 auto;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+  .brand{display:flex;gap:12px;align-items:center}
+  .logo{width:40px;height:40px;border-radius:12px;border:1px solid rgba(0,240,255,.4);
+    background:rgba(0,240,255,.08);display:flex;align-items:center;justify-content:center;
+    box-shadow:0 0 15px rgba(0,240,255,.2)}
+  h1{font-size:17px;letter-spacing:.1em;color:#fff}
+  h1 span{color:var(--cyan)}
+  .sub{font-size:11px;color:var(--mute);font-family:var(--mono)}
+  .hright{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .chip{display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:10px;
+    border:1px solid var(--line);background:rgba(15,23,42,.7);font-family:var(--mono);font-size:11px}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--dim);display:inline-block}
+  .pill{font-family:var(--mono);font-size:12px;font-weight:700;padding:7px 14px;border-radius:999px;
+    border:1px solid;display:flex;gap:8px;align-items:center}
+
+  #banner{display:none;padding:10px 16px;font-family:var(--mono);font-size:13px;font-weight:600;
+    align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  #banner.show{display:flex}
+  #banner.warn{background:rgba(120,53,15,.85);border-bottom:1px solid rgba(245,158,11,.6);color:#fde68a}
+  #banner.emg{background:rgba(69,10,10,.92);border-bottom:1px solid rgba(239,68,68,.6);color:#fecaca}
+  #banner button{font-family:var(--mono);font-size:11px;font-weight:700;padding:6px 12px;border-radius:8px;
+    border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer}
+
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+  .row{display:grid;gap:14px;margin-top:14px}
+  .r2{grid-template-columns:2fr 1fr}
+  .r3{grid-template-columns:1fr 1fr}
+  @media(max-width:900px){.r2,.r3{grid-template-columns:1fr}}
+  .card-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .val-row{display:flex;justify-content:space-between;align-items:center}
+  .big{font-family:var(--mono);font-size:32px;font-weight:700;color:#fff}
+  .unit{font-family:var(--mono);font-size:12px;color:var(--mute);margin-left:4px}
+  .ring{width:56px;height:56px;position:relative}
+  .ring svg{width:56px;height:56px}
+  .trk{fill:none;stroke:#1e293b;stroke-width:5}
+  .arc{fill:none;stroke-width:5;stroke-linecap:round;stroke-dasharray:138.2;stroke-dashoffset:138.2;
+    transition:stroke-dashoffset .3s,stroke .3s}
+  .ring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-family:var(--mono);font-size:10px}
+  .spark{width:100%;height:38px;margin-top:8px;display:block}
+  .foot{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;
+    color:var(--mute);margin-top:8px;border-top:1px solid rgba(30,41,59,.9);padding-top:8px}
+  .leds{display:flex;gap:10px;margin-top:10px}
+  .led{display:flex;flex-direction:column;align-items:center;gap:4px;font-family:var(--mono);font-size:9px;color:var(--mute)}
+  .led i{width:16px;height:16px;border-radius:50%;background:#1e293b;border:1px solid #334155;display:block}
+  .led.on-g i{background:var(--green);box-shadow:0 0 12px var(--green)}
+  .led.on-a i{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+  .led.on-r i{background:var(--red);box-shadow:0 0 12px var(--red)}
+  .led.on-c i{background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+
+  #chart{width:100%;height:210px;display:block}
+  .legend{display:flex;gap:16px;font-family:var(--mono);font-size:11px;margin-top:6px;flex-wrap:wrap}
+  .legend span::before{content:"";display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle}
+  .l-o2::before{background:var(--cyan)} .l-co2::before{background:var(--amber)}
+
+  input[type=range]{width:100%;accent-color:var(--cyan);margin:10px 0}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .btn{font-family:var(--mono);font-size:12px;font-weight:700;padding:9px 14px;border-radius:10px;cursor:pointer;
+    border:1px solid rgba(0,240,255,.4);background:rgba(0,240,255,.08);color:var(--cyan)}
+  .btn:hover{background:rgba(0,240,255,.18)}
+  .btn.red{border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.1);color:#fca5a5}
+  .btn.red:hover{background:rgba(239,68,68,.22)}
+  .btn.green{border-color:rgba(16,185,129,.5);background:rgba(16,185,129,.1);color:#6ee7b7}
+  .note{font-size:11px;color:var(--mute);margin-top:10px;line-height:1.5}
+
+  .pkt{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .byte{border:1px solid var(--line);border-radius:8px;padding:6px 8px;text-align:center;
+    background:rgba(15,23,42,.8);font-family:var(--mono)}
+  .byte small{display:block;font-size:9px;color:var(--mute);margin-bottom:2px}
+  .byte b{font-size:15px;color:var(--cyan)}
+  .bits{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11px;margin-top:10px}
+  td,th{padding:6px 8px;border-bottom:1px solid rgba(30,41,59,.9);text-align:left}
+  th{color:var(--mute);font-weight:500}
+  #log{font-family:var(--mono);font-size:11px;height:230px;overflow-y:auto;margin-top:8px;
+    background:rgba(2,6,14,.7);border:1px solid var(--line);border-radius:10px;padding:8px}
+  #log div{padding:2px 0;color:var(--mute)}
+  #log .e{color:#fca5a5} #log .w{color:#fcd34d} #log .g{color:#6ee7b7} #log .c{color:var(--cyan)}
+  body.stale .big,body.stale .arc{opacity:.35}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hdr">
+    <div class="brand">
+      <div class="logo">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#00f0ff" stroke-width="1.8">
+          <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>
+          <circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/>
+        </svg>
+      </div>
+      <div>
+        <h1>AEGIS <span>//</span> ECLSS CORE</h1>
+        <div class="sub">PIC16F877A Life Support Telemetry &amp; Control &bull; protocols_main.s &#8644; protocol.py</div>
+      </div>
+    </div>
+    <div class="hright">
+      <div class="chip"><span id="linkDot" class="dot"></span><span id="linkTxt">CONNECTING</span></div>
+      <div class="chip">PORT <b id="portTxt">-</b> &bull; 9600 8N1</div>
+      <div class="chip">RX <b id="rxTxt">0</b> &bull; LOST <b id="lostTxt">0</b></div>
+      <div class="chip" id="clock">--:--:--</div>
+      <div id="master" class="pill b-green"><span class="dot" id="masterDot" style="background:var(--green)"></span><span id="masterTxt">NORMAL</span></div>
+    </div>
+  </div>
+</header>
+
+<div id="banner"><span id="bannerMsg"></span><button onclick="send('reset')">RESET ALARM</button></div>
+
+<div class="wrap">
+
+  <div class="cards">
+    <div class="panel">
+      <div class="card-top"><span class="title">O&#8322; Level (AN0)</span><span id="bO2" class="badge b-green">NORMAL</span></div>
+      <div class="val-row">
+        <div><span id="vO2" class="big">--</span><span class="unit">%</span><div style="font-family:var(--mono);font-size:11px;color:var(--mute)">ADC <span id="rO2">--</span>/255</div></div>
+        <div class="ring"><svg viewBox="0 0 56 56"><circle class="trk" cx="28" cy="28" r="22"/><circle id="gO2" class="arc" cx="28" cy="28" r="22" transform="rotate(-90 28 28)"/></svg><b id="gO2t" style="color:var(--cyan)">--</b></div>
+      </div>
+      <svg id="sO2" class="spark" viewBox="0 0 220 36" preserveAspectRatio="none"></svg>
+      <div class="foot"><span>WARN &lt; 180</span><span>EMERGENCY &lt; 100</span></div>
+    </div>
+
+    <div class="panel">
+      <div class="card-top"><span class="title">CO&#8322; Level (AN1)</span><span id="bCO2" class="badge b-green">NORMAL</span></div>
+      <div class="val-row">
+        <div><span id="vCO2" class="big">--</span><span class="unit">%</span><div style="font-family:var(--mono);font-size:11px;color:var(--mute)">ADC <span id="rCO2">--</span>/255</div></div>
+        <div class="ring"><svg viewBox="0 0 56 56"><circle class="trk" cx="28" cy="28" r="22"/><circle id="gCO2" class="arc" cx="28" cy="28" r="22" transform="rotate(-90 28 28)"/></svg><b id="gCO2t" style="color:var(--amber)">--</b></div>
+      </div>
+      <svg id="sCO2" class="spark" viewBox="0 0 220 36" preserveAspectRatio="none"></svg>
+      <div class="foot"><span>WARN &ge; 80</span><span>EMERGENCY &ge; 160</span></div>
+    </div>
+
+    <div class="panel">
+      <div class="card-top"><span class="title">Ventilation Fan (PWM)</span><span id="bFan" class="badge b-cyan">AUTO</span></div>
+      <div class="val-row">
+        <div><span id="vFan" class="big">--</span><span class="unit">%</span><div style="font-family:var(--mono);font-size:11px;color:var(--mute)">CCPR1L <span id="rFan">--</span>/255</div></div>
+        <div class="ring"><svg viewBox="0 0 56 56"><circle class="trk" cx="28" cy="28" r="22"/><circle id="gFan" class="arc" cx="28" cy="28" r="22" transform="rotate(-90 28 28)"/></svg><b id="gFant" style="color:#7dd3fc">--</b></div>
+      </div>
+      <svg id="sFan" class="spark" viewBox="0 0 220 36" preserveAspectRatio="none"></svg>
+      <div class="foot"><span>RC2 / CCP1</span><span>~3.9 kHz</span></div>
+    </div>
+
+    <div class="panel">
+      <div class="card-top"><span class="title">System State</span><span id="bSt" class="badge b-green">NORMAL</span></div>
+      <div id="stBig" class="big" style="font-size:26px">--</div>
+      <div class="leds">
+        <div class="led" id="ledG"><i></i>RD2</div>
+        <div class="led" id="ledY"><i></i>RD1</div>
+        <div class="led" id="ledR"><i></i>RD0</div>
+        <div class="led" id="ledA"><i></i>ALARM</div>
+        <div class="led" id="ledB"><i></i>BUTTON</div>
+      </div>
+      <div class="foot"><span>E-STOP: RB0 (INT)</span><span id="seqTxt">SEQ --</span></div>
+    </div>
+  </div>
+
+  <div class="row r2">
+    <div class="panel">
+      <div class="card-top"><span class="title">Live Telemetry &bull; O&#8322; / CO&#8322; (last ~40 s)</span><span class="badge b-cyan">~15 Hz</span></div>
+      <svg id="chart" viewBox="0 0 600 160" preserveAspectRatio="none"></svg>
+      <div class="legend">
+        <span class="l-o2">O2 (dashed = 180 / 100)</span>
+        <span class="l-co2">CO2 (dashed = 80 / 160)</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="card-top"><span class="title">Actuator Control</span><span id="modeBadge" class="badge b-cyan">AUTO</span></div>
+      <div style="font-family:var(--mono);font-size:12px;color:var(--mute)">MANUAL FAN SPEED</div>
+      <div style="font-family:var(--mono);font-size:24px;color:#fff"><span id="sliderVal">50</span>%</div>
+      <input id="slider" type="range" min="0" max="100" value="50">
+      <div class="btns">
+        <button class="btn" onclick="applyFan()">APPLY MANUAL</button>
+        <button class="btn green" onclick="send('auto')">AUTO MODE</button>
+        <button class="btn red" onclick="send('reset')">RESET ALARM</button>
+      </div>
+      <div class="note">In Emergency the PIC forces the fan to 100% and ignores the manual speed.
+        Reset clears the alarm and the button latch only.</div>
+    </div>
+  </div>
+
+  <div class="row r3">
+    <div class="panel">
+      <div class="card-top"><span class="title">UART Packet Inspector (PIC to PC, 8 bytes)</span><span class="badge b-cyan">XOR CHK</span></div>
+      <div class="pkt" id="pkt"></div>
+      <div class="bits" id="bits"></div>
+      <table>
+        <tr><th>FLAGS bit</th><th>Meaning</th></tr>
+        <tr><td>0</td><td>Emergency button latched</td></tr>
+        <tr><td>1</td><td>Alarm on</td></tr>
+        <tr><td>2</td><td>Manual fan mode</td></tr>
+        <tr><td>3-4</td><td>State: 00 Normal, 01 Warning, 10 Emergency</td></tr>
+      </table>
+    </div>
+    <div class="panel">
+      <div class="card-top"><span class="title">Event Log</span><span class="badge b-cyan">LIVE</span></div>
+      <div id="log"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// thresholds: must match the constants in protocols_main.s
+const TH = {o2Warn:180, o2Emg:100, co2Warn:80, co2Emg:160, hys:10};
+const NAMES = ["NORMAL","WARNING","EMERGENCY"];
+const COLS  = ["#10b981","#f59e0b","#ef4444"];
+const BCLS  = ["b-green","b-amber","b-red"];
+const $ = id => document.getElementById(id);
+
+const hist = [];
+let lastSeq = null, lastState = null, lastConn = null, lastManual = null, lastButton = 0;
+
+function pct(v){ return Math.round(v * 100 / 255); }
+function hex(v){ return v.toString(16).toUpperCase().padStart(2,"0"); }
+
+function log(msg, cls){
+  const d = document.createElement("div");
+  if (cls) d.className = cls;
+  d.textContent = new Date().toLocaleTimeString() + "  " + msg;
+  const box = $("log");
+  box.appendChild(d);
+  while (box.children.length > 80) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+function gauge(id, textId, p, color){
+  const c = $(id);
+  c.style.strokeDashoffset = 138.2 * (1 - p / 100);
+  c.style.stroke = color;
+  $(textId).textContent = p + "%";
+}
+
+function spark(id, key, color){
+  const data = hist.slice(-120);
+  if (data.length < 2){ $(id).innerHTML = ""; return; }
+  const pts = data.map((h, i) => (i * 220 / 119).toFixed(1) + "," + (34 - h[key] * 32 / 255).toFixed(1)).join(" ");
+  $(id).innerHTML = '<polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="1.6"/>';
+}
+
+function chart(){
+  const data = hist.slice(-600);
+  const y = v => (158 - v * 156 / 255).toFixed(1);
+  let s = "";
+  [0, 64, 128, 192, 255].forEach(v => {
+    s += '<line x1="0" x2="600" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#1e293b" stroke-width="0.6"/>';
+  });
+  [[TH.o2Warn,"#00f0ff"],[TH.o2Emg,"#00f0ff"],[TH.co2Warn,"#f59e0b"],[TH.co2Emg,"#f59e0b"]].forEach(t => {
+    s += '<line x1="0" x2="600" y1="' + y(t[0]) + '" y2="' + y(t[0]) + '" stroke="' + t[1] + '" stroke-width="0.8" stroke-dasharray="4 4" opacity="0.55"/>';
+  });
+  if (data.length > 1){
+    const line = key => data.map((h, i) => (i * 600 / (data.length - 1)).toFixed(1) + "," + y(h[key])).join(" ");
+    s += '<polyline points="' + line("o2") + '" fill="none" stroke="#00f0ff" stroke-width="1.8"/>';
+    s += '<polyline points="' + line("co2") + '" fill="none" stroke="#f59e0b" stroke-width="1.8"/>';
+  }
+  $("chart").innerHTML = s;
+}
+
+function badge(id, state, text){
+  const el = $(id);
+  el.className = "badge " + BCLS[state];
+  el.textContent = text;
+}
+
+function reason(p){
+  if (p.state === 2){
+    if (p.button) return "EMERGENCY BUTTON PRESSED";
+    if (p.o2 < TH.o2Emg + TH.hys) return "O2 CRITICALLY LOW (" + pct(p.o2) + "%)";
+    if (p.co2 >= TH.co2Emg - TH.hys) return "CO2 CRITICALLY HIGH (" + pct(p.co2) + "%)";
+    return "EMERGENCY LATCHED";
+  }
+  if (p.o2 < TH.o2Warn + TH.hys) return "O2 LOW (" + pct(p.o2) + "%)";
+  return "CO2 HIGH (" + pct(p.co2) + "%)";
+}
+
+function renderPacket(p){
+  const flags = p.button | (p.alarm << 1) | (p.manual << 2) | (p.state << 3);
+  const chk = p.seq ^ p.o2 ^ p.co2 ^ p.fan ^ flags;
+  const f = [["SYNC",0xAA],["SYNC",0x55],["SEQ",p.seq],["O2",p.o2],["CO2",p.co2],["FAN",p.fan],["FLAGS",flags],["CHK",chk]];
+  $("pkt").innerHTML = f.map(b => '<div class="byte"><small>' + b[0] + '</small><b>' + hex(b[1]) + '</b></div>').join("");
+  $("bits").innerHTML = [["BTN",p.button],["ALARM",p.alarm],["MAN",p.manual],["ST0",p.state & 1],["ST1",p.state >> 1]]
+    .map(b => '<span class="badge ' + (b[1] ? "b-cyan" : "") + '" style="' + (b[1] ? "" : "color:#475569;border-color:#1e293b") + '">' + b[0] + "=" + b[1] + '</span>').join("");
+}
+
+function render(d){
+  $("portTxt").textContent = d.port || "-";
+  $("rxTxt").textContent = d.received;
+  $("lostTxt").textContent = d.lost;
+
+  if (lastConn !== d.connected){
+    if (lastConn !== null) log(d.connected ? "Link restored" : (d.error || "Connection lost"), d.connected ? "g" : "e");
+    lastConn = d.connected;
+  }
+  $("linkDot").style.background = d.connected ? "var(--green)" : "var(--red)";
+  $("linkTxt").textContent = d.demo ? "DEMO MODE" : (d.connected ? "LINK OK" : "CONNECTION LOST");
+  document.body.classList.toggle("stale", !d.connected);
+
+  const p = d.packet;
+  if (!p) return;
+
+  if (p.seq !== lastSeq){
+    lastSeq = p.seq;
+    hist.push({o2: p.o2, co2: p.co2, fan: p.fan});
+    if (hist.length > 900) hist.shift();
+  }
+
+  $("vO2").textContent = pct(p.o2);   $("rO2").textContent = p.o2;
+  $("vCO2").textContent = pct(p.co2); $("rCO2").textContent = p.co2;
+  $("vFan").textContent = pct(p.fan); $("rFan").textContent = p.fan;
+  $("seqTxt").textContent = "SEQ " + p.seq;
+
+  const o2s  = p.o2 < TH.o2Emg ? 2 : (p.o2 < TH.o2Warn ? 1 : 0);
+  const co2s = p.co2 >= TH.co2Emg ? 2 : (p.co2 >= TH.co2Warn ? 1 : 0);
+  badge("bO2", o2s, NAMES[o2s]);
+  badge("bCO2", co2s, NAMES[co2s]);
+  gauge("gO2", "gO2t", pct(p.o2), "#00f0ff");
+  gauge("gCO2", "gCO2t", pct(p.co2), "#f59e0b");
+  gauge("gFan", "gFant", pct(p.fan), "#38bdf8");
+  spark("sO2", "o2", "#00f0ff"); spark("sCO2", "co2", "#f59e0b"); spark("sFan", "fan", "#38bdf8");
+  chart();
+
+  $("bFan").className = "badge b-cyan";
+  $("bFan").textContent = p.manual ? "MANUAL" : "AUTO";
+  $("modeBadge").textContent = p.manual ? "MANUAL" : "AUTO";
+
+  const s = p.state;
+  $("stBig").textContent = NAMES[s];
+  $("stBig").style.color = COLS[s];
+  badge("bSt", s, NAMES[s]);
+  $("master").className = "pill " + BCLS[s];
+  $("masterDot").style.background = COLS[s];
+  $("masterTxt").textContent = NAMES[s];
+  $("ledG").className = "led" + (s === 0 ? " on-g" : "");
+  $("ledY").className = "led" + (s === 1 ? " on-a" : "");
+  $("ledR").className = "led" + (s === 2 ? " on-r" : "");
+  $("ledA").className = "led" + (p.alarm ? " on-r" : "");
+  $("ledB").className = "led" + (p.button ? " on-c" : "");
+
+  const b = $("banner");
+  if (s === 0){ b.className = ""; }
+  else {
+    b.className = "show " + (s === 2 ? "emg" : "warn");
+    $("bannerMsg").textContent = (s === 2 ? "CRITICAL: " : "WARNING: ") + reason(p);
+  }
+
+  if (lastState !== s){
+    if (lastState !== null) log("State: " + NAMES[lastState] + " -> " + NAMES[s], s === 2 ? "e" : (s === 1 ? "w" : "g"));
+    lastState = s;
+  }
+  if (p.button && !lastButton) log("Emergency button pressed", "e");
+  lastButton = p.button;
+  if (lastManual !== null && lastManual !== p.manual) log(p.manual ? "Manual fan mode ON" : "Automatic fan mode", "c");
+  lastManual = p.manual;
+
+  renderPacket(p);
+}
+
+async function poll(){
+  try {
+    const r = await fetch("/api/telemetry");
+    render(await r.json());
+  } catch (e) {
+    render({connected:false, packet:null, error:"Dashboard server not reachable", received:0, lost:0, port:"-"});
+  }
+}
+
+async function send(cmd, value){
+  try {
+    const r = await fetch("/api/cmd", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({cmd:cmd, value:value || 0})
+    });
+    const j = await r.json();
+    const txt = cmd === "fan" ? "Command: manual fan " + Math.round(value * 100 / 255) + "%" :
+                cmd === "reset" ? "Command: reset alarm" : "Command: automatic mode";
+    log(j.ok ? txt : "Command FAILED: " + cmd, j.ok ? "c" : "e");
+  } catch (e) {
+    log("Command FAILED: server not reachable", "e");
+  }
+}
+
+function applyFan(){ send("fan", Math.round($("slider").value * 255 / 100)); }
+$("slider").addEventListener("input", () => { $("sliderVal").textContent = $("slider").value; });
+
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString(); }, 1000);
+setInterval(poll, 200);
+poll();
+log("Dashboard started", "c");
+</script>
+</body>
+</html>
