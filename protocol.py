@@ -38,16 +38,17 @@ def build_telemetry(seq, o2, co2, fan, flags):
 
 def parse_telemetry(buf):
     # buf is a bytearray filled by the serial reader
-    # FLAGS: bit0 button, bit1 alarm, bit2 manual, bit3-4 state
+    # FLAGS: bit0 button, bit1 alarm, bit2 manual, bit3-4 state, bit5 buzzer muted
     while len(buf) >= 8:
         if buf[0] == 0xAA and buf[1] == 0x55 and chk(buf[2:7]) == buf[7]:
             seq, o2, co2, fan, flags = buf[2:7]
             del buf[:8]                              # remove the valid packet
             state = (flags >> 3) & 0x03
-            return {"seq": seq, "o2": o2, "co2": co2, "fan": fan,
+            return {"seq": seq, "o2": o2, "co2": co2, "fan": fan,   # co2: no sensor any more, always 0
                     "button": flags & 1,
                     "alarm": (flags >> 1) & 1,
                     "manual": (flags >> 2) & 1,
+                    "muted": (flags >> 5) & 1,
                     "state": state,                  # 0 Normal, 1 Warning, 2 Emergency
                     "state_name": STATE_NAMES.get(state, "?")}
         del buf[0]                                   # bad frame: resync by 1 byte

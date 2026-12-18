@@ -1,122 +1,92 @@
-# Space Station Life Support System (AEGIS / ECLSS)
+# Uyarı servisi (mail / SMS)
 
-A PIC16F877A based life support monitor and controller for a space station cabin, with a live PC dashboard.
+Uygulamadan bağımsız çalışan, kendi konteynerinde duran küçük bir Python servisidir.
+MySQL node'larına doğrudan `monitor` hesabıyla bağlanır (bu hesapta `REPLICATION CLIENT` yetkisi var) ve şunlarda uyarı gönderir:
 
-> **School project.** This is a term project for the **Introduction to Microcomputers** course
-> (Eskişehir Osmangazi University, Fall 2026-27). It is a low-cost educational prototype, not a certified life support system.
-> The whole PIC firmware is written in pure Assembly (PIC-AS), as the course requires.
-
-## What it does
-
-The system watches the cabin air and reacts like a small control unit:
-
-1. **Senses** oxygen (O2) and carbon dioxide (CO2) levels. Two potentiometers simulate the sensors.
-2. **Decides** the system state: Normal, Warning or Emergency.
-3. **Acts:** it sets the ventilation fan speed (PWM) and lights a status LED.
-4. **Reports** everything to the PC every ~65 ms and accepts commands from it.
-5. **Emergency button:** a hardware interrupt forces Emergency immediately. The alarm stays latched until the PC sends a reset.
-
-| State | Condition | Fan | LED |
-|---|---|---|---|
-| Normal | O2 high and CO2 low | slow | green (RD2) |
-| Warning | O2 dropping or CO2 rising | faster | yellow (RD1) |
-| Emergency | O2 very low, CO2 very high, or button | 100% | red (RD0) |
-
-State changes use **hysteresis**, so the state does not flicker when a reading sits near a threshold.
-
-## Course requirements covered
-
-| Required peripheral | How it is used |
+| Durum | Nasıl anlaşılır |
 |---|---|
-| Hardware UART (RC6/RC7) | Two-way link with the PC, 9600 baud, binary packets with checksum |
-| Software UART (bit-banging) | Second serial channel on RD7 for a serial LCD (work in progress) |
-| ADC | O2 on AN0, CO2 on AN1 (8-bit, left justified) |
-| PWM (CCP1 + Timer2) | Fan speed on RC2 |
-| Timer + interrupt | Timer0 interrupt sets the telemetry tick; RB0 interrupt for the emergency button; RX interrupt with a ring buffer |
-| GPIO | Emergency button (input), 3 state LEDs (outputs) |
+| Node düştü | MySQL bağlantısı kurulamaz |
+| Replikasyon durdu | `Replica_IO_Running` veya `Replica_SQL_Running` = No |
+| Replikasyon gecikmesi 2 sn'yi aştı | `Seconds_Behind_Source` > `ALERT_LAG_LIMIT` |
 
-## Hardware and pin map
+Sorun `ALERT_CONFIRM_CHECKS` (varsayılan 2) ardışık kontrolde görülürse mail gider. Sorun sürerse 10 dakikada bir hatırlatılır, düzelince "çözüldü" maili gider.
 
-| Function | Pin |
-|---|---|
-| O2 potentiometer | RA0 (AN0) |
-| CO2 potentiometer | RA1 (AN1) |
-| Fan (PWM) | RC2 (CCP1) |
-| Emergency button (to GND, internal pull-up) | RB0 (INT) |
-| Green / Yellow / Red LED | RD2 / RD1 / RD0 (330 ohm each) |
-| Software UART TX (serial LCD) | RD7 |
-| Hardware UART TX / RX | RC6 / RC7 |
+## Kurulum
 
-- Crystal: 4 MHz (XT). Programmer: PICkit or similar.
-- PC link: USB-UART adapter (CP2102, FT232 or CH340) on RC6/RC7. In simulation, a virtual COM pair (com0com) with PICSimLab.
-
-## Project files
-
-| File | Purpose |
-|---|---|
-| `protocols_main.s` | PIC firmware (PIC-AS Assembly, MPLAB X) |
-| `protocol.py` | Packet building/parsing and the serial `Link` class (pyserial) |
-| `server.py` | Small local server: reads the PIC through `protocol.py` and serves the dashboard |
-| `dashboard.html` | Live dashboard: values, charts, state, controls, packet inspector, event log |
-
-## Communication protocol
-
-**PIC to PC (telemetry, 8 bytes):**
+1. `.env` ve `.env.example` dosyalarına şu satırları ekle:
 
 ```
-AA 55 | SEQ | O2 | CO2 | FAN | FLAGS | CHK
+# Uyarı servisi
+ALERT_MAIL_TO=alici@example.com
+ALERT_SMS_TO=
+ALERT_INTERVAL=3
+ALERT_LAG_LIMIT=2
+ALERT_CONFIRM_CHECKS=2
+ALERT_REPEAT_MINUTES=10
+ALERT_DRY_RUN=1
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_STARTTLS=1
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM=
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_FROM=
 ```
 
-- `CHK = SEQ ^ O2 ^ CO2 ^ FAN ^ FLAGS`
-- `FLAGS`: bit0 emergency button, bit1 alarm, bit2 manual fan, bit3-4 state (00 Normal, 01 Warning, 10 Emergency)
-- `SEQ` increments every packet, so the PC can count lost packets.
-
-**PC to PIC (command, 5 bytes):**
+2. Başlat (repo kökünden):
 
 ```
-AA 55 | CMD | VAL | CHK        CHK = CMD ^ VAL
+docker compose -f docker-compose.yml -f alert/docker-compose.alert.yml up -d --build alert
+docker logs -f vtys-alert
 ```
 
-| CMD | Meaning |
-|---|---|
-| `0x01` | Manual fan speed (`VAL` = 0 to 255) |
-| `0x02` | Reset alarm and button latch |
-| `0x03` | Back to automatic fan mode |
+`ALERT_DRY_RUN=1` iken mail/SMS gerçekten gitmez, log'a "MAIL (kuru çalıştırma)" satırı yazılır. Gerçek mail için `ALERT_DRY_RUN=0` yap ve SMTP bilgilerini doldur
+(örnek Gmail: `SMTP_HOST=smtp.gmail.com`, port 587, `SMTP_USER` Gmail adresi, `SMTP_PASSWORD` **uygulama şifresi**). Gerçek şifreleri `.env.example`'a yazma, yalnızca `.env`'ye yaz.
 
-## How to run
+SMS için Twilio hesabı gerekir (`TWILIO_*` ve `ALERT_SMS_TO=+90...`). Boş bırakılırsa SMS atlanır.
 
-**Firmware**
-1. Open the project in MPLAB X (XC8 with pic-as, device PIC16F877A) and add `protocols_main.s`.
-2. Build, then program the PIC (or load the `.hex` in PICSimLab).
+## Demo adımları
 
-**Dashboard**
+**1. Node düşmesi**
+
 ```
-pip install pyserial
-python server.py --demo        # no PIC needed, simulated data
-python server.py COM6          # real PIC or PICSimLab through a virtual COM port
+docker stop vtys-node2
 ```
-The dashboard opens in the browser at `http://127.0.0.1:8000`.
 
-## Thresholds
+Yaklaşık 6 saniye içinde log'da ve mailde `[VTYS UYARI] node2` görülür. Geri aç:
 
-ADC values are 0 to 255. Current values (set in `protocols_main.s` and in `dashboard.html`, keep both the same):
+```
+docker start vtys-node2
+```
 
-| | Warning | Emergency |
+Birkaç saniye içinde `[VTYS ÇÖZÜLDÜ] node2` bildirimi gelir.
+
+**2. Replikasyon gecikmesi (> 2 sn)**
+
+Node 2'ye 15 sn yapay gecikme ver, Node 1'e bir yazma gönder:
+
+```
+docker exec -e MYSQL_PWD=Root_Pass_2026 vtys-node2 mysql -uroot -e "STOP REPLICA; CHANGE REPLICATION SOURCE TO SOURCE_DELAY=15; START REPLICA;"
+docker exec -e MYSQL_PWD=Root_Pass_2026 vtys-node1 mysql -uroot -e "INSERT INTO formdb.AuditLogs (user_id, action, details) VALUES (NULL, 'ALERT_DEMO', 'gecikme testi');"
+```
+
+Gecikme 2 sn'yi geçince `[VTYS UYARI] node2: replikasyon gecikmesi ...` gelir. Normale döndür:
+
+```
+docker exec -e MYSQL_PWD=Root_Pass_2026 vtys-node2 mysql -uroot -e "STOP REPLICA; CHANGE REPLICATION SOURCE TO SOURCE_DELAY=0; START REPLICA;"
+```
+
+Gecikme eriyince çözüldü bildirimi gelir.
+
+## Ayarlar
+
+| Değişken | Varsayılan | Anlamı |
 |---|---|---|
-| O2 | below 180 | below 100 |
-| CO2 | at or above 80 | at or above 160 |
-
-These are **temporary engineering values**. The plan is to base the CO2 limits on the NASA ISS air quality
-report (CO2 limit of 3.0 mmHg, about 4000 ppm). The report has no O2 data, so the O2 limits stay an engineering choice.
-
-## Status
-
-| Part | Status |
-|---|---|
-| ADC, PWM, GPIO, Timer0, UART, emergency button interrupt, RX interrupt | Written. LEDs and button tested in PICSimLab |
-| Control logic (states, hysteresis, fan) | Written, not fully tested |
-| Python protocol and dashboard | Written, not tested with the real PIC yet |
-| Software UART | Byte transmit routine written; LCD screen output not finished |
-| Test on real hardware (breadboard) | Not done yet |
-
-Course: Introduction to Microcomputers, Eskişehir Osmangazi University, 2026-27 Fall.
+| `ALERT_INTERVAL` | 3 | kontrol aralığı (sn) |
+| `ALERT_LAG_LIMIT` | 2 | gecikme eşiği (sn) |
+| `ALERT_CONFIRM_CHECKS` | 2 | uyarıdan önce ardışık görülmesi gereken kontrol sayısı |
+| `ALERT_REPEAT_MINUTES` | 10 | sorun sürerken hatırlatma aralığı |
+| `ALERT_DRY_RUN` | 0 | 1 ise mail/SMS gönderilmez, log'a yazılır |
+| `ALERT_NODE1_HOST` / `ALERT_NODE2_HOST` | node1 / node2 | izlenecek adresler |

@@ -22,6 +22,7 @@ class DemoLink:
         self.seq = 0
         self.latch = False
         self.manual = False
+        self.muted = False
         self.fan_man = 0
         self.last = None
         self.running = True
@@ -31,10 +32,9 @@ class DemoLink:
         while self.running:
             t = time.time() - self.t0
             o2 = max(0, min(255, int(150 + 105 * math.cos(t / 12))))
-            co2 = max(0, min(255, int(90 + 90 * math.sin(t / 9))))
-            if self.latch or o2 < 100 or co2 >= 160:
+            if self.latch or o2 < 100:
                 state = 2
-            elif o2 < 180 or co2 >= 80:
+            elif o2 < 180:
                 state = 1
             else:
                 state = 0
@@ -42,10 +42,12 @@ class DemoLink:
             if self.manual and state != 2:
                 fan = self.fan_man
             flags = (1 if self.latch else 0) | ((1 if state == 2 else 0) << 1) \
-                | ((1 if self.manual else 0) << 2) | (state << 3)
-            self.last = {"seq": self.seq, "o2": o2, "co2": co2, "fan": fan,
+                | ((1 if self.manual else 0) << 2) | (state << 3) \
+                | ((1 if self.muted else 0) << 5)
+            self.last = {"seq": self.seq, "o2": o2, "co2": 0, "fan": fan,
                          "button": flags & 1, "alarm": (flags >> 1) & 1,
-                         "manual": (flags >> 2) & 1, "state": state,
+                         "manual": (flags >> 2) & 1, "muted": (flags >> 5) & 1,
+                         "state": state,
                          "state_name": ("Normal", "Warning", "Emergency")[state]}
             self.seq = (self.seq + 1) & 0xFF
             self.received += 1

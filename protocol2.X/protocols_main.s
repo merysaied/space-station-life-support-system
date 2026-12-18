@@ -10,6 +10,19 @@ CONFIG CPD = OFF
 CONFIG WRT = OFF
 CONFIG CP = OFF
 
+; Crystal: 4 MHz (1 us per instruction)
+;
+; Pin map
+;   RA0  O2 potentiometer (AN0)
+;   RB0  emergency button (INT, falling edge, internal pull-up)
+;   RB1  mute / unlock button (polled, internal pull-up)
+;   RC2  fan PWM (CCP1), LED + 220 ohm
+;   RC3  I2C SCL (LCD)
+;   RC4  I2C SDA (LCD)
+;   RC6  UART TX, RC7 UART RX (PC link)
+;   RD0  red LED
+;   RD3  buzzer (active)
+
 ; ---------- bit numbers ----------
 C_B      EQU 0
 Z_B      EQU 2
@@ -17,7 +30,6 @@ GO_B     EQU 2
 T0IF_B   EQU 2
 INTF_B   EQU 1
 INTE_B   EQU 4
-GIE_B    EQU 7
 OERR_B   EQU 1
 CREN_B   EQU 4
 TXIF_B   EQU 4
@@ -26,15 +38,17 @@ RCIF_B   EQU 5
 ; ---------- FLAGS bits ----------
 ; bit0 = button, bit1 = alarm, bit2 = manual fan
 ; bit3-4 = state (00 Normal, 01 Warning, 10 Emergency)
+; bit5 = buzzer muted
 
 ; ---------- thresholds (temporary, ADC 0..255) ----------
 O2_WARN   EQU 180
 O2_EMG    EQU 100
-CO2_WARN  EQU 80
-CO2_EMG   EQU 160
 HYS       EQU 10
 FAN_NORM  EQU 60
 FAN_WARN  EQU 160
+
+; ---------- LCD (PCF8574 backpack, address 0x27, write = 0x4E) ----------
+LCD_ADDR  EQU 0x4E
 
 ; ---------- variables ----------
 PSECT udata_shr
@@ -45,7 +59,7 @@ FSR_TEMP:     DS 1
 PSECT udata_bank0
 SEQ:          DS 1
 O2:           DS 1
-CO2:          DS 1
+CO2:          DS 1          ; no CO2 sensor any more, always sent as 0
 FAN:          DS 1
 FLAGS:        DS 1
 RX_BYTE:      DS 1
@@ -61,9 +75,6 @@ STATE:        DS 1
 TH:           DS 1
 FAN_AUTO:     DS 1
 FAN_MAN:      DS 1
-TX_BYTE:      DS 1
-TX_CNT:       DS 1
-TX_DLY:       DS 1
 RX_HEAD:      DS 1
 RX_TAIL:      DS 1
 RXI_TMP:      DS 1
@@ -72,6 +83,14 @@ RXBUF:        DS 16
 NUM:          DS 1
 DIGIT:        DS 1
 DISP_CNT:     DS 1
+BTN2_ST:      DS 1
+I2C_TMP:      DS 1
+LCD_DATA:     DS 1
+LCD_CTL:      DS 1
+LCD_TMP:      DS 1
+SP_CNT:       DS 1
+DLY1:         DS 1
+DLY2:         DS 1
 
 ; ---------- vectors ----------
 PSECT resetVec,class=CODE,delta=2
@@ -88,15 +107,19 @@ PSECT code,class=CODE,delta=2
 ; ---------- Main ----------
 Main:
     CALL  Init
+    CALL  LCD_Init
+    MOVLW 14
+    MOVWF DISP_CNT          ; first screen update on the first tick
 Loop:
     CALL  ParseRX
 
-    ; button event (set by ISR) -> alarm
+    ; emergency button event (set by ISR) -> alarm
     BTFSS BTN_EVENT,0
     GOTO  CheckCmd
     CLRF  BTN_EVENT
     MOVLW 00000011B
     IORWF FLAGS,F
+    BCF   FLAGS,5           ; new emergency: buzzer allowed again
     BSF   PORTD,0
 
 CheckCmd:
@@ -133,6 +156,7 @@ CheckSend:
     BTFSS SEND_FLAG,0
     GOTO  Loop
     CLRF  SEND_FLAG
+    CALL  CheckBtn2
     CALL  ReadADC
     CALL  Control
     CALL  SendPacket
@@ -145,7 +169,30 @@ CheckSend:
     CALL  ShowStatus
     GOTO  Loop
 
-; ---------- Control logic ----------
+; ---------- RB1: mute buzzer + unlock the button latch ----------
+; Called once per tick (~65 ms). A press counts after two low samples in a row.
+; BTN2_ST: 0 = released, 1 = low seen once, 2 = press handled (wait for release)
+CheckBtn2:
+    BTFSC PORTB,1
+    GOTO  Btn2Rel
+    MOVF  BTN2_ST,W
+    XORLW 2
+    BTFSC STATUS,Z_B
+    RETURN
+    INCF  BTN2_ST,F
+    MOVF  BTN2_ST,W
+    XORLW 2
+    BTFSS STATUS,Z_B
+    RETURN
+    BCF   FLAGS,0           ; unlock the emergency button latch
+    BSF   FLAGS,5           ; mute the buzzer
+    RETURN
+
+Btn2Rel:
+    CLRF  BTN2_ST
+    RETURN
+
+; ---------- Control logic (O2 only) ----------
 Control:
     BTFSC FLAGS,0
     GOTO  SetEmg
@@ -166,22 +213,6 @@ EmgO2:
     BTFSS STATUS,C_B
     GOTO  SetEmg
 
-    ; --- CO2 emergency: CO2 >= CO2_EMG (-HYS if already in Emergency)
-    MOVLW CO2_EMG
-    MOVWF TH
-    MOVF  STATE,W
-    XORLW 2
-    BTFSS STATUS,Z_B
-    GOTO  EmgCO2
-    MOVLW HYS
-    SUBWF TH,F
-
-EmgCO2:
-    MOVF  TH,W
-    SUBWF CO2,W
-    BTFSC STATUS,C_B
-    GOTO  SetEmg
-
     ; --- O2 warning: O2 < O2_WARN (+HYS if not Normal)
     MOVLW O2_WARN
     MOVWF TH
@@ -197,54 +228,50 @@ WarnO2:
     BTFSS STATUS,C_B
     GOTO  SetWarn
 
-    ; --- CO2 warning: CO2 >= CO2_WARN (-HYS if not Normal)
-    MOVLW CO2_WARN
-    MOVWF TH
-    MOVF  STATE,F
-    BTFSC STATUS,Z_B
-    GOTO  WarnCO2
-    MOVLW HYS
-    SUBWF TH,F
-
-WarnCO2:
-    MOVF  TH,W
-    SUBWF CO2,W
-    BTFSC STATUS,C_B
-    GOTO  SetWarn
-
-    ; --- Normal
+    ; --- Normal: LED off, buzzer off
     CLRF  STATE
     MOVLW FAN_NORM
     MOVWF FAN_AUTO
-    MOVLW 10000100B
-    MOVWF PORTD
+    BCF   PORTD,0
+    BCF   PORTD,3
     BCF   FLAGS,1
     BCF   FLAGS,3
     BCF   FLAGS,4
+    BCF   FLAGS,5
     GOTO  Apply
 
 SetWarn:
+    ; Warning: red LED blinks (toggled every tick), buzzer off
     MOVLW 1
     MOVWF STATE
     MOVLW FAN_WARN
     MOVWF FAN_AUTO
-    MOVLW 10000010B
-    MOVWF PORTD
+    BCF   PORTD,3
+    MOVLW 00000001B
+    XORWF PORTD,F
     BCF   FLAGS,1
     BSF   FLAGS,3
     BCF   FLAGS,4
+    BCF   FLAGS,5
     GOTO  Apply
 
 SetEmg:
+    ; Emergency: red LED on, buzzer on unless muted
     MOVLW 2
     MOVWF STATE
     MOVLW 255
     MOVWF FAN_AUTO
-    MOVLW 10000001B
-    MOVWF PORTD
+    BSF   PORTD,0
     BSF   FLAGS,1
     BCF   FLAGS,3
     BSF   FLAGS,4
+    BTFSC FLAGS,5
+    GOTO  EmgMuted
+    BSF   PORTD,3
+    GOTO  Apply
+
+EmgMuted:
+    BCF   PORTD,3
 
 Apply:
     MOVF  FAN_AUTO,W
@@ -331,16 +358,12 @@ ISR_End:
     SWAPF W_TEMP,W
     RETFIE
 
-; ---------- ADC ----------
+; ---------- ADC (O2 on AN0 only) ----------
 ReadADC:
     MOVLW 01000001B
     MOVWF ADCON0
     CALL  AcqConv
     MOVWF O2
-    MOVLW 01001001B
-    MOVWF ADCON0
-    CALL  AcqConv
-    MOVWF CO2
     RETURN
 
 AcqConv:
@@ -389,79 +412,185 @@ SendPacket:
     INCF  SEQ,F
     RETURN
 
-; ---------- Software UART (RD7, 9600 baud, 8N1) ----------
-BitDelay:
-    MOVLW 30
-    MOVWF TX_DLY
+; ---------- Delays (4 MHz) ----------
+Delay1ms:
+    MOVLW 248
+    MOVWF DLY1
 
-BitWait:
-    DECFSZ TX_DLY,F
-    GOTO  BitWait
-    RETURN
-
-SoftTX:
-    MOVWF TX_BYTE
-    MOVLW 9
-    MOVWF TX_CNT
-    BCF   STATUS,C_B
-
-DisInt:
-    BCF   INTCON,GIE_B
-    BTFSC INTCON,GIE_B
-    GOTO  DisInt
-
-TxLoop:
-    BTFSS STATUS,C_B
-    BCF   PORTD,7
-    BTFSC STATUS,C_B
-    BSF   PORTD,7
-    CALL  BitDelay
+Dly1Lp:
     NOP
-    RRF   TX_BYTE,F
-    DECFSZ TX_CNT,F
-    GOTO  TxLoop
-    BSF   PORTD,7
-    CALL  BitDelay
-    BSF   INTCON,GIE_B
+    DECFSZ DLY1,F
+    GOTO  Dly1Lp
     RETURN
 
-; ---------- Display, one text line every second ----------
-; Format:  O2:120 CO2:045 FAN:160 Normal<CR><LF>
+DelayMs:                    ; W = milliseconds
+    MOVWF DLY2
+
+DlyMsLp:
+    CALL  Delay1ms
+    DECFSZ DLY2,F
+    GOTO  DlyMsLp
+    RETURN
+
+; ---------- I2C master (MSSP, 100 kHz) ----------
+; wait until the I2C module is idle
+I2C_Idle:
+    BANKSEL SSPCON2
+
+I2C_IdleLp:
+    MOVF  SSPCON2,W
+    ANDLW 00011111B         ; SEN, RSEN, PEN, RCEN, ACKEN
+    BTFSS STATUS,Z_B
+    GOTO  I2C_IdleLp
+    BTFSC SSPSTAT,2         ; R/W: transmit in progress
+    GOTO  I2C_IdleLp
+    BANKSEL PORTA
+    RETURN
+
+I2C_Start:
+    CALL  I2C_Idle
+    BANKSEL SSPCON2
+    BSF   SSPCON2,0         ; SEN
+    BANKSEL PORTA
+    GOTO  I2C_Idle
+
+I2C_Stop:
+    CALL  I2C_Idle
+    BANKSEL SSPCON2
+    BSF   SSPCON2,2         ; PEN
+    BANKSEL PORTA
+    GOTO  I2C_Idle
+
+I2C_Write:                  ; W = byte
+    MOVWF I2C_TMP
+    CALL  I2C_Idle
+    MOVF  I2C_TMP,W
+    MOVWF SSPBUF
+    GOTO  I2C_Idle
+
+; ---------- LCD (HD44780 through PCF8574, 4-bit mode) ----------
+; PCF8574 bits: P0 = RS, P1 = RW, P2 = E, P3 = backlight, P4..P7 = D4..D7
+LCD_Nib:                    ; W = nibble in bits 7..4, one nibble only (init)
+    IORLW 0x08              ; backlight on
+    MOVWF LCD_TMP
+    CALL  I2C_Start
+    MOVLW LCD_ADDR
+    CALL  I2C_Write
+    MOVF  LCD_TMP,W
+    IORLW 0x04              ; E = 1
+    CALL  I2C_Write
+    MOVF  LCD_TMP,W         ; E = 0
+    CALL  I2C_Write
+    CALL  I2C_Stop
+    RETURN
+
+LCD_Chr:                    ; W = character (RS = 1)
+    MOVWF LCD_DATA
+    MOVLW 0x09
+    GOTO  LCD_Out
+
+LCD_Cmd:                    ; W = command (RS = 0)
+    MOVWF LCD_DATA
+    MOVLW 0x08
+
+LCD_Out:
+    MOVWF LCD_CTL           ; RS + backlight
+    CALL  I2C_Start
+    MOVLW LCD_ADDR
+    CALL  I2C_Write
+    ; high nibble
+    MOVLW 0xF0
+    ANDWF LCD_DATA,W
+    IORWF LCD_CTL,W
+    MOVWF LCD_TMP
+    IORLW 0x04              ; E = 1
+    CALL  I2C_Write
+    MOVF  LCD_TMP,W         ; E = 0
+    CALL  I2C_Write
+    ; low nibble
+    SWAPF LCD_DATA,W
+    ANDLW 0xF0
+    IORWF LCD_CTL,W
+    MOVWF LCD_TMP
+    IORLW 0x04              ; E = 1
+    CALL  I2C_Write
+    MOVF  LCD_TMP,W         ; E = 0
+    CALL  I2C_Write
+    CALL  I2C_Stop
+    RETURN
+
+LCD_Spaces:                 ; W = how many spaces to print
+    MOVWF SP_CNT
+
+SpLoop:
+    MOVLW 0x20
+    CALL  LCD_Chr
+    DECFSZ SP_CNT,F
+    GOTO  SpLoop
+    RETURN
+
+LCD_Init:
+    MOVLW 100
+    CALL  DelayMs           ; LCD power-up time
+    MOVLW 0x30
+    CALL  LCD_Nib
+    MOVLW 5
+    CALL  DelayMs
+    MOVLW 0x30
+    CALL  LCD_Nib
+    MOVLW 1
+    CALL  DelayMs
+    MOVLW 0x30
+    CALL  LCD_Nib
+    MOVLW 1
+    CALL  DelayMs
+    MOVLW 0x20              ; switch to 4-bit mode
+    CALL  LCD_Nib
+    MOVLW 1
+    CALL  DelayMs
+    MOVLW 0x28              ; 4-bit, 2 lines, 5x8 font
+    CALL  LCD_Cmd
+    MOVLW 0x0C              ; display on, cursor off
+    CALL  LCD_Cmd
+    MOVLW 0x06              ; cursor moves right
+    CALL  LCD_Cmd
+    MOVLW 0x01              ; clear display
+    CALL  LCD_Cmd
+    MOVLW 2
+    CALL  DelayMs
+    RETURN
+
+; ---------- Display, refreshed about once a second ----------
+; Row 1:  O2:120 FAN:160
+; Row 2:  Normal / Warning / EMERGENCY, then MUTE when the buzzer is muted
 ShowStatus:
-    MOVLW 0x4F
-    CALL  SoftTX
-    MOVLW 0x32
-    CALL  SoftTX
-    MOVLW 0x3A
-    CALL  SoftTX
+    MOVLW 0x80              ; row 1, column 0
+    CALL  LCD_Cmd
+    MOVLW 0x4F              ; O
+    CALL  LCD_Chr
+    MOVLW 0x32              ; 2
+    CALL  LCD_Chr
+    MOVLW 0x3A              ; :
+    CALL  LCD_Chr
     MOVF  O2,W
     CALL  PrintNum
     MOVLW 0x20
-    CALL  SoftTX
-    MOVLW 0x43
-    CALL  SoftTX
-    MOVLW 0x4F
-    CALL  SoftTX
-    MOVLW 0x32
-    CALL  SoftTX
-    MOVLW 0x3A
-    CALL  SoftTX
-    MOVF  CO2,W
-    CALL  PrintNum
-    MOVLW 0x20
-    CALL  SoftTX
-    MOVLW 0x46
-    CALL  SoftTX
-    MOVLW 0x41
-    CALL  SoftTX
-    MOVLW 0x4E
-    CALL  SoftTX
-    MOVLW 0x3A
-    CALL  SoftTX
+    CALL  LCD_Chr
+    MOVLW 0x46              ; F
+    CALL  LCD_Chr
+    MOVLW 0x41              ; A
+    CALL  LCD_Chr
+    MOVLW 0x4E              ; N
+    CALL  LCD_Chr
+    MOVLW 0x3A              ; :
+    CALL  LCD_Chr
     MOVF  FAN,W
     CALL  PrintNum
-    MOVLW 0x20
-    CALL  SoftTX
+    MOVLW 2
+    CALL  LCD_Spaces
+
+    MOVLW 0xC0              ; row 2, column 0
+    CALL  LCD_Cmd
     MOVF  STATE,F
     BTFSC STATUS,Z_B
     GOTO  ShowNormal
@@ -470,65 +599,86 @@ ShowStatus:
     GOTO  ShowWarn
 
 ShowEmg:
-    MOVLW 0x45
-    CALL  SoftTX
-    MOVLW 0x4D
-    CALL  SoftTX
-    MOVLW 0x45
-    CALL  SoftTX
-    MOVLW 0x52
-    CALL  SoftTX
-    MOVLW 0x47
-    CALL  SoftTX
-    MOVLW 0x45
-    CALL  SoftTX
-    MOVLW 0x4E
-    CALL  SoftTX
-    MOVLW 0x43
-    CALL  SoftTX
-    MOVLW 0x59
-    CALL  SoftTX
-    GOTO  ShowEnd
+    MOVLW 0x45              ; E
+    CALL  LCD_Chr
+    MOVLW 0x4D              ; M
+    CALL  LCD_Chr
+    MOVLW 0x45              ; E
+    CALL  LCD_Chr
+    MOVLW 0x52              ; R
+    CALL  LCD_Chr
+    MOVLW 0x47              ; G
+    CALL  LCD_Chr
+    MOVLW 0x45              ; E
+    CALL  LCD_Chr
+    MOVLW 0x4E              ; N
+    CALL  LCD_Chr
+    MOVLW 0x43              ; C
+    CALL  LCD_Chr
+    MOVLW 0x59              ; Y
+    CALL  LCD_Chr
+    MOVLW 1
+    CALL  LCD_Spaces
+    GOTO  ShowMute
 
 ShowWarn:
-    MOVLW 0x57
-    CALL  SoftTX
-    MOVLW 0x61
-    CALL  SoftTX
-    MOVLW 0x72
-    CALL  SoftTX
-    MOVLW 0x6E
-    CALL  SoftTX
-    MOVLW 0x69
-    CALL  SoftTX
-    MOVLW 0x6E
-    CALL  SoftTX
-    MOVLW 0x67
-    CALL  SoftTX
-    GOTO  ShowEnd
+    MOVLW 0x57              ; W
+    CALL  LCD_Chr
+    MOVLW 0x61              ; a
+    CALL  LCD_Chr
+    MOVLW 0x72              ; r
+    CALL  LCD_Chr
+    MOVLW 0x6E              ; n
+    CALL  LCD_Chr
+    MOVLW 0x69              ; i
+    CALL  LCD_Chr
+    MOVLW 0x6E              ; n
+    CALL  LCD_Chr
+    MOVLW 0x67              ; g
+    CALL  LCD_Chr
+    MOVLW 3
+    CALL  LCD_Spaces
+    GOTO  ShowMute
 
 ShowNormal:
-    MOVLW 0x4E
-    CALL  SoftTX
-    MOVLW 0x6F
-    CALL  SoftTX
-    MOVLW 0x72
-    CALL  SoftTX
-    MOVLW 0x6D
-    CALL  SoftTX
-    MOVLW 0x61
-    CALL  SoftTX
-    MOVLW 0x6C
-    CALL  SoftTX
+    MOVLW 0x4E              ; N
+    CALL  LCD_Chr
+    MOVLW 0x6F              ; o
+    CALL  LCD_Chr
+    MOVLW 0x72              ; r
+    CALL  LCD_Chr
+    MOVLW 0x6D              ; m
+    CALL  LCD_Chr
+    MOVLW 0x61              ; a
+    CALL  LCD_Chr
+    MOVLW 0x6C              ; l
+    CALL  LCD_Chr
+    MOVLW 4
+    CALL  LCD_Spaces
+
+ShowMute:
+    BTFSS FLAGS,5
+    GOTO  ShowNoMute
+    MOVLW 0x4D              ; M
+    CALL  LCD_Chr
+    MOVLW 0x55              ; U
+    CALL  LCD_Chr
+    MOVLW 0x54              ; T
+    CALL  LCD_Chr
+    MOVLW 0x45              ; E
+    CALL  LCD_Chr
+    GOTO  ShowEnd
+
+ShowNoMute:
+    MOVLW 4
+    CALL  LCD_Spaces
 
 ShowEnd:
-    MOVLW 0x0D
-    CALL  SoftTX
-    MOVLW 0x0A
-    CALL  SoftTX
+    MOVLW 2
+    CALL  LCD_Spaces
     RETURN
 
-; ---------- PrintNum, W = 0..255, sends 3 ASCII digits ----------
+; ---------- PrintNum, W = 0..255, writes 3 ASCII digits to the LCD ----------
 PrintNum:
     MOVWF NUM
     CLRF  DIGIT
@@ -545,7 +695,7 @@ Hund:
 HundDone:
     MOVF  DIGIT,W
     ADDLW 0x30
-    CALL  SoftTX
+    CALL  LCD_Chr
     CLRF  DIGIT
 
 Tens:
@@ -560,10 +710,10 @@ Tens:
 TensDone:
     MOVF  DIGIT,W
     ADDLW 0x30
-    CALL  SoftTX
+    CALL  LCD_Chr
     MOVF  NUM,W
     ADDLW 0x30
-    CALL  SoftTX
+    CALL  LCD_Chr
     RETURN
 
 ; ---------- Receive: 5 bytes, taken from the ring buffer ----------
@@ -650,7 +800,6 @@ Init:
     CLRF  PORTB
     CLRF  PORTC
     CLRF  PORTD
-    BSF   PORTD,7
     CLRF  SEQ
     CLRF  O2
     CLRF  CO2
@@ -668,20 +817,21 @@ Init:
     CLRF  RX_HEAD
     CLRF  RX_TAIL
     CLRF  DISP_CNT
+    CLRF  BTN2_ST
 
     BANKSEL TRISA
-    MOVLW 00000011B
+    MOVLW 00000011B         ; RA0 = O2 input, RA1 unused (left as input)
     MOVWF TRISA
-    MOVLW 00000001B
+    MOVLW 00000011B         ; RB0 emergency button, RB1 mute button
     MOVWF TRISB
-    MOVLW 11111011B
+    MOVLW 11111011B         ; RC2 PWM out; RC3/RC4 I2C, RC6/RC7 UART as inputs
     MOVWF TRISC
-    CLRF  TRISD
+    CLRF  TRISD             ; RD0 LED, RD3 buzzer, rest unused outputs
 
-    MOVLW 00001101B
+    MOVLW 00001110B         ; only AN0 analog, left justified result
     MOVWF ADCON1
 
-    MOVLW 25
+    MOVLW 25                ; 9600 baud at 4 MHz (BRGH = 1)
     MOVWF SPBRG
     MOVLW 00100100B
     MOVWF TXSTA
@@ -692,8 +842,15 @@ Init:
     MOVLW 255
     MOVWF PR2
 
-    MOVLW 00000111B
+    MOVLW 00000111B         ; pull-ups on, falling edge on RB0, Timer0 1:256
     MOVWF OPTION_REG
+
+    ; I2C master, 100 kHz at 4 MHz: SSPADD = 4000000 / (4 * 100000) - 1 = 9
+    MOVLW 10000000B         ; SMP = 1 (standard speed), CKE = 0
+    MOVWF SSPSTAT
+    MOVLW 9
+    MOVWF SSPADD
+    CLRF  SSPCON2
 
     BANKSEL RCSTA
     MOVLW 10010000B
@@ -701,6 +858,9 @@ Init:
 
     MOVLW 01000001B
     MOVWF ADCON0
+
+    MOVLW 00101000B         ; SSPEN = 1, I2C master mode
+    MOVWF SSPCON
 
     CLRF  CCPR1L
     MOVLW 00001100B
