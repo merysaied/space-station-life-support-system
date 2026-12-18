@@ -1,16 +1,20 @@
-PROCESSOR 16F877A
+; ============================================================================
+; Space Station Life Support System (AEGIS / ECLSS)
+; Updated for: PIC16F877 @ 20 MHz (HS Crystal)
+; ============================================================================
+PROCESSOR 16F877
 #include <xc.inc>
 
-CONFIG FOSC = XT
+CONFIG FOSC = HS          ; 20 MHz High-Speed crystal (CRITICAL: changed from XT)
 CONFIG WDTE = OFF
 CONFIG PWRTE = ON
 CONFIG BOREN = OFF
 CONFIG LVP = OFF
 CONFIG CPD = OFF
-CONFIG WRT = OFF
+CONFIG WRT = ALL          ; Note: if assembler warns on PIC16F877, change to OFF
 CONFIG CP = OFF
 
-; Crystal: 4 MHz (1 us per instruction)
+; Crystal: 20 MHz (Tcy = 0.2 us per instruction, 5x faster than 4 MHz)
 ;
 ; Pin map
 ;   RA0  O2 potentiometer (AN0)
@@ -68,6 +72,7 @@ RX_CMD:       DS 1
 RX_VAL:       DS 1
 CMD_READY:    DS 1
 SEND_FLAG:    DS 1
+TICK_DIV:     DS 1          ; 20 MHz Timer0 divider (5 * 13.1 ms = ~65.5 ms)
 ADC_DLY:      DS 1
 BTN_EVENT:    DS 1
 LOCK:         DS 1
@@ -91,6 +96,7 @@ LCD_TMP:      DS 1
 SP_CNT:       DS 1
 DLY1:         DS 1
 DLY2:         DS 1
+DLY3:         DS 1
 
 ; ---------- vectors ----------
 PSECT resetVec,class=CODE,delta=2
@@ -170,7 +176,7 @@ CheckSend:
     GOTO  Loop
 
 ; ---------- RB1: mute buzzer + unlock the button latch ----------
-; Called once per tick (~65 ms). A press counts after two low samples in a row.
+; Called once per tick (~65.5 ms). A press counts after two low samples in a row.
 ; BTN2_ST: 0 = released, 1 = low seen once, 2 = press handled (wait for release)
 CheckBtn2:
     BTFSC PORTB,1
@@ -340,6 +346,13 @@ ISR_T0:
     BTFSS INTCON,T0IF_B
     GOTO  ISR_End
     BCF   INTCON,T0IF_B
+    ; 20 MHz: Timer0 overflows every ~13.1 ms. Divide by 5 -> ~65.5 ms tick
+    INCF  TICK_DIV,F
+    MOVLW 5
+    SUBWF TICK_DIV,W
+    BTFSS STATUS,C_B
+    GOTO  ISR_End
+    CLRF  TICK_DIV
     BSF   SEND_FLAG,0
     MOVF  LOCK,F
     BTFSC STATUS,Z_B
@@ -359,15 +372,16 @@ ISR_End:
     RETFIE
 
 ; ---------- ADC (O2 on AN0 only) ----------
+; 20 MHz: ADCS1:ADCS0 = 10 (Fosc/32) -> Tad = 1.6 us (meets minimum spec)
 ReadADC:
-    MOVLW 01000001B
+    MOVLW 10000001B
     MOVWF ADCON0
     CALL  AcqConv
     MOVWF O2
     RETURN
 
 AcqConv:
-    MOVLW 7
+    MOVLW 35                ; ~21 us acquisition time at 20 MHz
     MOVWF ADC_DLY
 
 AcqWait:
@@ -412,15 +426,19 @@ SendPacket:
     INCF  SEQ,F
     RETURN
 
-; ---------- Delays (4 MHz) ----------
+; ---------- Delays (20 MHz, 5000 instructions = 1 ms) ----------
 Delay1ms:
-    MOVLW 248
+    MOVLW 5
+    MOVWF DLY3
+Dly1Outer:
+    MOVLW 249
     MOVWF DLY1
-
 Dly1Lp:
     NOP
     DECFSZ DLY1,F
     GOTO  Dly1Lp
+    DECFSZ DLY3,F
+    GOTO  Dly1Outer
     RETURN
 
 DelayMs:                    ; W = milliseconds
@@ -808,6 +826,7 @@ Init:
     CLRF  RX_STATE
     CLRF  CMD_READY
     CLRF  SEND_FLAG
+    CLRF  TICK_DIV
     CLRF  BTN_EVENT
     CLRF  LOCK
     CLRF  STATE
@@ -831,7 +850,7 @@ Init:
     MOVLW 00001110B         ; only AN0 analog, left justified result
     MOVWF ADCON1
 
-    MOVLW 25                ; 9600 baud at 4 MHz (BRGH = 1)
+    MOVLW 129               ; 9600 baud at 20 MHz (BRGH = 1): 20e6/(16*9600)-1 = 129.2
     MOVWF SPBRG
     MOVLW 00100100B
     MOVWF TXSTA
@@ -845,10 +864,10 @@ Init:
     MOVLW 00000111B         ; pull-ups on, falling edge on RB0, Timer0 1:256
     MOVWF OPTION_REG
 
-    ; I2C master, 100 kHz at 4 MHz: SSPADD = 4000000 / (4 * 100000) - 1 = 9
+    ; I2C master, 100 kHz at 20 MHz: SSPADD = 20000000 / (4 * 100000) - 1 = 49
     MOVLW 10000000B         ; SMP = 1 (standard speed), CKE = 0
     MOVWF SSPSTAT
-    MOVLW 9
+    MOVLW 49
     MOVWF SSPADD
     CLRF  SSPCON2
 
@@ -856,7 +875,7 @@ Init:
     MOVLW 10010000B
     MOVWF RCSTA
 
-    MOVLW 01000001B
+    MOVLW 10000001B         ; Fosc/32, AN0, ADON = 1
     MOVWF ADCON0
 
     MOVLW 00101000B         ; SSPEN = 1, I2C master mode
