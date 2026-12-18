@@ -3,8 +3,8 @@
     <type>com.microchip.mplab.nbide.embedded.makeproject</type>
     <configuration>
         <data xmlns="http://www.netbeans.org/ns/make-project/1">
-            <name>protocol2</name>
-            <creation-uuid>40b91cc6-2ec7-49a7-8b8b-e14efb8e2617</creation-uuid>
+            <name>space_station_assm</name>
+            <creation-uuid>6fa77ecf-9536-4c9d-b968-cd0e489d29f5</creation-uuid>
             <make-project-type>0</make-project-type>
             <sourceEncoding>ISO-8859-1</sourceEncoding>
             <make-dep-projects/>

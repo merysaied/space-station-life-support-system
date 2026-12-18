@@ -30,24 +30,25 @@ def build_cmd(cmd, val=0):
     return HDR + bytes([cmd, val, cmd ^ val])
 
 
-def build_telemetry(seq, o2, co2, fan, flags):
-    # PIC -> PC (8 bytes), used only for testing without the PIC
-    body = bytes([seq, o2, co2, fan, flags])
+def build_telemetry(seq, o2, fan, flags):
+    # PIC -> PC (7 bytes), used only for testing without the PIC
+    body = bytes([seq, o2, fan, flags])
     return HDR + body + bytes([chk(body)])
 
 
 def parse_telemetry(buf):
     # buf is a bytearray filled by the serial reader
-    # FLAGS: bit0 button, bit1 alarm, bit2 manual, bit3-4 state
-    while len(buf) >= 8:
-        if buf[0] == 0xAA and buf[1] == 0x55 and chk(buf[2:7]) == buf[7]:
-            seq, o2, co2, fan, flags = buf[2:7]
-            del buf[:8]                              # remove the valid packet
+    # FLAGS: bit0 button, bit1 alarm, bit2 manual, bit3-4 state, bit5 muted
+    while len(buf) >= 7:
+        if buf[0] == 0xAA and buf[1] == 0x55 and chk(buf[2:6]) == buf[6]:
+            seq, o2, fan, flags = buf[2:6]
+            del buf[:7]                              # remove the valid packet
             state = (flags >> 3) & 0x03
-            return {"seq": seq, "o2": o2, "co2": co2, "fan": fan,
+            return {"seq": seq, "o2": o2, "fan": fan,
                     "button": flags & 1,
                     "alarm": (flags >> 1) & 1,
                     "manual": (flags >> 2) & 1,
+                    "muted": (flags >> 5) & 1,
                     "state": state,                  # 0 Normal, 1 Warning, 2 Emergency
                     "state_name": STATE_NAMES.get(state, "?")}
         del buf[0]                                   # bad frame: resync by 1 byte

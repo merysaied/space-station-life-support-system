@@ -87,7 +87,7 @@
   #chart{width:100%;height:210px;display:block}
   .legend{display:flex;gap:16px;font-family:var(--mono);font-size:11px;margin-top:6px;flex-wrap:wrap}
   .legend span::before{content:"";display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle}
-  .l-o2::before{background:var(--cyan)} .l-co2::before{background:var(--amber)}
+  .l-o2::before{background:var(--cyan)} .l-fan::before{background:#38bdf8;opacity:.6}
 
   input[type=range]{width:100%;accent-color:var(--cyan);margin:10px 0}
   .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
@@ -128,7 +128,7 @@
       </div>
       <div>
         <h1>AEGIS <span>//</span> ECLSS CORE</h1>
-        <div class="sub">PIC16F877A Life Support Telemetry &amp; Control &bull; protocols_main.s &#8644; protocol.py</div>
+        <div class="sub">PIC16F877 Life Support Telemetry &amp; Control &bull; protocols_main.s &#8644; protocol.py</div>
       </div>
     </div>
     <div class="hright">
@@ -147,7 +147,7 @@
 
   <div class="cards">
     <div class="panel">
-      <div class="card-top"><span class="title">O&#8322; Level (AN0)</span><span id="bO2" class="badge b-green">NORMAL</span></div>
+      <div class="card-top"><span class="title">O&#8322; Level (AN0 / RA0)</span><span id="bO2" class="badge b-green">NORMAL</span></div>
       <div class="val-row">
         <div><span id="vO2" class="big">--</span><span class="unit">%</span><div style="font-family:var(--mono);font-size:11px;color:var(--mute)">ADC <span id="rO2">--</span>/255</div></div>
         <div class="ring"><svg viewBox="0 0 56 56"><circle class="trk" cx="28" cy="28" r="22"/><circle id="gO2" class="arc" cx="28" cy="28" r="22" transform="rotate(-90 28 28)"/></svg><b id="gO2t" style="color:var(--cyan)">--</b></div>
@@ -157,17 +157,7 @@
     </div>
 
     <div class="panel">
-      <div class="card-top"><span class="title">CO&#8322; Level (AN1)</span><span id="bCO2" class="badge b-green">NORMAL</span></div>
-      <div class="val-row">
-        <div><span id="vCO2" class="big">--</span><span class="unit">%</span><div style="font-family:var(--mono);font-size:11px;color:var(--mute)">ADC <span id="rCO2">--</span>/255</div></div>
-        <div class="ring"><svg viewBox="0 0 56 56"><circle class="trk" cx="28" cy="28" r="22"/><circle id="gCO2" class="arc" cx="28" cy="28" r="22" transform="rotate(-90 28 28)"/></svg><b id="gCO2t" style="color:var(--amber)">--</b></div>
-      </div>
-      <svg id="sCO2" class="spark" viewBox="0 0 220 36" preserveAspectRatio="none"></svg>
-      <div class="foot"><span>WARN &ge; 80</span><span>EMERGENCY &ge; 160</span></div>
-    </div>
-
-    <div class="panel">
-      <div class="card-top"><span class="title">Ventilation Fan (PWM)</span><span id="bFan" class="badge b-cyan">AUTO</span></div>
+      <div class="card-top"><span class="title">PWM LED / Fan (RC2)</span><span id="bFan" class="badge b-cyan">AUTO</span></div>
       <div class="val-row">
         <div><span id="vFan" class="big">--</span><span class="unit">%</span><div style="font-family:var(--mono);font-size:11px;color:var(--mute)">CCPR1L <span id="rFan">--</span>/255</div></div>
         <div class="ring"><svg viewBox="0 0 56 56"><circle class="trk" cx="28" cy="28" r="22"/><circle id="gFan" class="arc" cx="28" cy="28" r="22" transform="rotate(-90 28 28)"/></svg><b id="gFant" style="color:#7dd3fc">--</b></div>
@@ -180,29 +170,29 @@
       <div class="card-top"><span class="title">System State</span><span id="bSt" class="badge b-green">NORMAL</span></div>
       <div id="stBig" class="big" style="font-size:26px">--</div>
       <div class="leds">
-        <div class="led" id="ledG"><i></i>RD2</div>
-        <div class="led" id="ledY"><i></i>RD1</div>
-        <div class="led" id="ledR"><i></i>RD0</div>
+        <div class="led" id="ledR"><i></i>RD0 LED</div>
+        <div class="led" id="ledZ"><i></i>RD3 BUZZ</div>
+        <div class="led" id="ledM"><i></i>MUTE</div>
         <div class="led" id="ledA"><i></i>ALARM</div>
         <div class="led" id="ledB"><i></i>BUTTON</div>
       </div>
-      <div class="foot"><span>E-STOP: RB0 (INT)</span><span id="seqTxt">SEQ --</span></div>
+      <div class="foot"><span>RB0 ALARM &bull; RB1 MUTE/UNLOCK</span><span id="seqTxt">SEQ --</span></div>
     </div>
   </div>
 
   <div class="row r2">
     <div class="panel">
-      <div class="card-top"><span class="title">Live Telemetry &bull; O&#8322; / CO&#8322; (last ~40 s)</span><span class="badge b-cyan">~15 Hz</span></div>
+      <div class="card-top"><span class="title">Live Telemetry &bull; O&#8322; (last ~40 s)</span><span class="badge b-cyan">~15 Hz</span></div>
       <svg id="chart" viewBox="0 0 600 160" preserveAspectRatio="none"></svg>
       <div class="legend">
         <span class="l-o2">O2 (dashed = 180 / 100)</span>
-        <span class="l-co2">CO2 (dashed = 80 / 160)</span>
+        <span class="l-fan">FAN / PWM</span>
       </div>
     </div>
 
     <div class="panel">
       <div class="card-top"><span class="title">Actuator Control</span><span id="modeBadge" class="badge b-cyan">AUTO</span></div>
-      <div style="font-family:var(--mono);font-size:12px;color:var(--mute)">MANUAL FAN SPEED</div>
+      <div style="font-family:var(--mono);font-size:12px;color:var(--mute)">MANUAL PWM SPEED</div>
       <div style="font-family:var(--mono);font-size:24px;color:#fff"><span id="sliderVal">50</span>%</div>
       <input id="slider" type="range" min="0" max="100" value="50">
       <div class="btns">
@@ -210,22 +200,23 @@
         <button class="btn green" onclick="send('auto')">AUTO MODE</button>
         <button class="btn red" onclick="send('reset')">RESET ALARM</button>
       </div>
-      <div class="note">In Emergency the PIC forces the fan to 100% and ignores the manual speed.
-        Reset clears the alarm and the button latch only.</div>
+      <div class="note">In Emergency the PIC forces the PWM to 100% and ignores the manual speed.
+        Reset clears the alarm and the button latch only. The buzzer is muted with the RB1 button on the board.</div>
     </div>
   </div>
 
   <div class="row r3">
     <div class="panel">
-      <div class="card-top"><span class="title">UART Packet Inspector (PIC to PC, 8 bytes)</span><span class="badge b-cyan">XOR CHK</span></div>
+      <div class="card-top"><span class="title">UART Packet Inspector (PIC to PC, 7 bytes)</span><span class="badge b-cyan">XOR CHK</span></div>
       <div class="pkt" id="pkt"></div>
       <div class="bits" id="bits"></div>
       <table>
         <tr><th>FLAGS bit</th><th>Meaning</th></tr>
-        <tr><td>0</td><td>Emergency button latched</td></tr>
+        <tr><td>0</td><td>Emergency button (RB0) latched</td></tr>
         <tr><td>1</td><td>Alarm on</td></tr>
         <tr><td>2</td><td>Manual fan mode</td></tr>
         <tr><td>3-4</td><td>State: 00 Normal, 01 Warning, 10 Emergency</td></tr>
+        <tr><td>5</td><td>Buzzer muted (RB1)</td></tr>
       </table>
     </div>
     <div class="panel">
@@ -237,14 +228,14 @@
 
 <script>
 // thresholds: must match the constants in protocols_main.s
-const TH = {o2Warn:180, o2Emg:100, co2Warn:80, co2Emg:160, hys:10};
+const TH = {o2Warn:180, o2Emg:100, hys:10};
 const NAMES = ["NORMAL","WARNING","EMERGENCY"];
 const COLS  = ["#10b981","#f59e0b","#ef4444"];
 const BCLS  = ["b-green","b-amber","b-red"];
 const $ = id => document.getElementById(id);
 
 const hist = [];
-let lastSeq = null, lastState = null, lastConn = null, lastManual = null, lastButton = 0;
+let lastSeq = null, lastState = null, lastConn = null, lastManual = null, lastButton = 0, lastMuted = null;
 
 function pct(v){ return Math.round(v * 100 / 255); }
 function hex(v){ return v.toString(16).toUpperCase().padStart(2,"0"); }
@@ -280,13 +271,13 @@ function chart(){
   [0, 64, 128, 192, 255].forEach(v => {
     s += '<line x1="0" x2="600" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#1e293b" stroke-width="0.6"/>';
   });
-  [[TH.o2Warn,"#00f0ff"],[TH.o2Emg,"#00f0ff"],[TH.co2Warn,"#f59e0b"],[TH.co2Emg,"#f59e0b"]].forEach(t => {
-    s += '<line x1="0" x2="600" y1="' + y(t[0]) + '" y2="' + y(t[0]) + '" stroke="' + t[1] + '" stroke-width="0.8" stroke-dasharray="4 4" opacity="0.55"/>';
+  [TH.o2Warn, TH.o2Emg].forEach(v => {
+    s += '<line x1="0" x2="600" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#00f0ff" stroke-width="0.8" stroke-dasharray="4 4" opacity="0.55"/>';
   });
   if (data.length > 1){
     const line = key => data.map((h, i) => (i * 600 / (data.length - 1)).toFixed(1) + "," + y(h[key])).join(" ");
+    s += '<polyline points="' + line("fan") + '" fill="none" stroke="#38bdf8" stroke-width="1.2" opacity="0.5"/>';
     s += '<polyline points="' + line("o2") + '" fill="none" stroke="#00f0ff" stroke-width="1.8"/>';
-    s += '<polyline points="' + line("co2") + '" fill="none" stroke="#f59e0b" stroke-width="1.8"/>';
   }
   $("chart").innerHTML = s;
 }
@@ -301,19 +292,17 @@ function reason(p){
   if (p.state === 2){
     if (p.button) return "EMERGENCY BUTTON PRESSED";
     if (p.o2 < TH.o2Emg + TH.hys) return "O2 CRITICALLY LOW (" + pct(p.o2) + "%)";
-    if (p.co2 >= TH.co2Emg - TH.hys) return "CO2 CRITICALLY HIGH (" + pct(p.co2) + "%)";
     return "EMERGENCY LATCHED";
   }
-  if (p.o2 < TH.o2Warn + TH.hys) return "O2 LOW (" + pct(p.o2) + "%)";
-  return "CO2 HIGH (" + pct(p.co2) + "%)";
+  return "O2 LOW (" + pct(p.o2) + "%)";
 }
 
 function renderPacket(p){
-  const flags = p.button | (p.alarm << 1) | (p.manual << 2) | (p.state << 3);
-  const chk = p.seq ^ p.o2 ^ p.co2 ^ p.fan ^ flags;
-  const f = [["SYNC",0xAA],["SYNC",0x55],["SEQ",p.seq],["O2",p.o2],["CO2",p.co2],["FAN",p.fan],["FLAGS",flags],["CHK",chk]];
+  const flags = p.button | (p.alarm << 1) | (p.manual << 2) | (p.state << 3) | (p.muted << 5);
+  const chk = p.seq ^ p.o2 ^ p.fan ^ flags;
+  const f = [["SYNC",0xAA],["SYNC",0x55],["SEQ",p.seq],["O2",p.o2],["FAN",p.fan],["FLAGS",flags],["CHK",chk]];
   $("pkt").innerHTML = f.map(b => '<div class="byte"><small>' + b[0] + '</small><b>' + hex(b[1]) + '</b></div>').join("");
-  $("bits").innerHTML = [["BTN",p.button],["ALARM",p.alarm],["MAN",p.manual],["ST0",p.state & 1],["ST1",p.state >> 1]]
+  $("bits").innerHTML = [["BTN",p.button],["ALARM",p.alarm],["MAN",p.manual],["ST0",p.state & 1],["ST1",p.state >> 1],["MUTE",p.muted]]
     .map(b => '<span class="badge ' + (b[1] ? "b-cyan" : "") + '" style="' + (b[1] ? "" : "color:#475569;border-color:#1e293b") + '">' + b[0] + "=" + b[1] + '</span>').join("");
 }
 
@@ -335,23 +324,19 @@ function render(d){
 
   if (p.seq !== lastSeq){
     lastSeq = p.seq;
-    hist.push({o2: p.o2, co2: p.co2, fan: p.fan});
+    hist.push({o2: p.o2, fan: p.fan});
     if (hist.length > 900) hist.shift();
   }
 
   $("vO2").textContent = pct(p.o2);   $("rO2").textContent = p.o2;
-  $("vCO2").textContent = pct(p.co2); $("rCO2").textContent = p.co2;
   $("vFan").textContent = pct(p.fan); $("rFan").textContent = p.fan;
   $("seqTxt").textContent = "SEQ " + p.seq;
 
-  const o2s  = p.o2 < TH.o2Emg ? 2 : (p.o2 < TH.o2Warn ? 1 : 0);
-  const co2s = p.co2 >= TH.co2Emg ? 2 : (p.co2 >= TH.co2Warn ? 1 : 0);
+  const o2s = p.o2 < TH.o2Emg ? 2 : (p.o2 < TH.o2Warn ? 1 : 0);
   badge("bO2", o2s, NAMES[o2s]);
-  badge("bCO2", co2s, NAMES[co2s]);
   gauge("gO2", "gO2t", pct(p.o2), "#00f0ff");
-  gauge("gCO2", "gCO2t", pct(p.co2), "#f59e0b");
   gauge("gFan", "gFant", pct(p.fan), "#38bdf8");
-  spark("sO2", "o2", "#00f0ff"); spark("sCO2", "co2", "#f59e0b"); spark("sFan", "fan", "#38bdf8");
+  spark("sO2", "o2", "#00f0ff"); spark("sFan", "fan", "#38bdf8");
   chart();
 
   $("bFan").className = "badge b-cyan";
@@ -365,9 +350,10 @@ function render(d){
   $("master").className = "pill " + BCLS[s];
   $("masterDot").style.background = COLS[s];
   $("masterTxt").textContent = NAMES[s];
-  $("ledG").className = "led" + (s === 0 ? " on-g" : "");
-  $("ledY").className = "led" + (s === 1 ? " on-a" : "");
+  // red LED (RD0) and buzzer (RD3) only in Emergency; buzzer is off when muted
   $("ledR").className = "led" + (s === 2 ? " on-r" : "");
+  $("ledZ").className = "led" + (s === 2 && !p.muted ? " on-a" : "");
+  $("ledM").className = "led" + (p.muted ? " on-c" : "");
   $("ledA").className = "led" + (p.alarm ? " on-r" : "");
   $("ledB").className = "led" + (p.button ? " on-c" : "");
 
@@ -386,6 +372,8 @@ function render(d){
   lastButton = p.button;
   if (lastManual !== null && lastManual !== p.manual) log(p.manual ? "Manual fan mode ON" : "Automatic fan mode", "c");
   lastManual = p.manual;
+  if (lastMuted !== null && lastMuted !== p.muted) log(p.muted ? "Buzzer muted (RB1)" : "Buzzer mute cleared", "c");
+  lastMuted = p.muted;
 
   renderPacket(p);
 }

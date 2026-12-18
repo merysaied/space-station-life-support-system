@@ -24,7 +24,7 @@ CLEAN_SUBPROJECTS=${CLEAN_SUBPROJECTS_${SUBPROJECTS}}
 
 
 # Project Name
-PROJECTNAME=protocol2.X
+PROJECTNAME=space_station_assm.X
 
 # Active Configuration
 DEFAULTCONF=default
